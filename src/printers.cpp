@@ -461,15 +461,49 @@ SlotList basicSlots(const PrinterConfig &printer) {
     return list;
 }
 
+// The lane_data producer of a printer (lane-status-spec §5), or "" when
+// none is there and LaneTag may fill the gap: AFC or Zmod by their Klipper
+// objects, anyone else (HelixScreen, Kiln's kiln_lanes, ...) by the
+// "writer" of the lane's record.
+String laneDataProducer(const PrinterConfig &printer, JsonObjectConst lanes, int index) {
+    HttpResult result = moonraker(printer, "/printer/objects/list", "GET");
+    JsonDocument doc;
+    if (result.ok() && !deserializeJson(doc, result.body)) {
+        bool zmod = false, afc = false;
+        for (JsonVariantConst o : doc["result"]["objects"].as<JsonArrayConst>()) {
+            String name = o.as<String>();
+            if (name == "zmod_color") zmod = true;
+            if (name == "AFC") afc = true;
+        }
+        // Zmod's own AFC panel registers an AFC object too: there Zmod
+        // (or the add-on writing for HelixScreen) is the producer.
+        if (zmod) return "Zmod";
+        if (afc) return "AFC";
+    }
+    String lane = String(index);
+    for (JsonPairConst entry : lanes) {
+        if (entry.value()["lane"].as<String>() != lane) continue;
+        String writer = entry.value()["writer"] | "";
+        if (writer.length() && writer != "lanetag" && writer != "ff_nfc") return writer;
+    }
+    return "";
+}
+
 // Moonraker lane_data, read by OrcaSlicer: the entry of the 0-based lane
 // (found by its "lane" field, as keys differ between printers) gets the
-// spool's details; other writers' keys stay.
+// spool's details; other writers' keys stay. Only where the printer has no
+// producer: with one, "" plus a note in *skipped.
 String writeLaneData(const PrinterConfig &printer, int index, const Tag &tag, const Filament &f,
-                     const String &material, const String &color) {
+                     const String &material, const String &color, String *skipped) {
     HttpResult current = moonraker(printer, "/server/database/item?namespace=lane_data", "GET");
     JsonDocument entries;
     if (current.ok()) deserializeJson(entries, current.body);
     JsonObjectConst value = entries["result"]["value"];
+    String producer = laneDataProducer(printer, value, index);
+    if (producer.length()) {
+        if (skipped) *skipped = "lane_data is left to " + producer + ".";
+        return "";
+    }
     String lane = String(index), key = "lane" + String(index + 1);
     for (JsonPairConst entry : value) {
         if (entry.value()["lane"].as<String>() == lane) {
@@ -550,9 +584,10 @@ PrinterReply basicAssign(const PrinterConfig &printer, const Tag &tag, const Fil
         reply.message = moonrakerFailure(result, doc);
         return reply;
     }
-    String lane = writeLaneData(printer, slot - 1, tag, f, material, color);
+    // Zmod itself (or the add-on writing for HelixScreen) is the lane_data
+    // producer here; the color change reaches lane_data through it.
     reply.ok = true;
-    reply.message = label + " is now " + material + " #" + color + ". " + notes + lane;
+    reply.message = label + " is now " + material + " #" + color + ". " + notes;
     reply.message.trim();
     return reply;
 }
@@ -1559,12 +1594,14 @@ PrinterReply laneDataAssign(const PrinterConfig &printer, const Tag &tag, const 
     if (f.hasFilamentData()) {
         String material = upper(f.material.length() ? f.material : String("PLA"));
         String color = f.color >= 0 ? f.colorHex() : String("FFFFFF");
-        String error = writeLaneData(printer, index, tag, f, material, color);
+        String skipped;
+        String error = writeLaneData(printer, index, tag, f, material, color, &skipped);
         if (error.length()) {
             reply.message = error;
             return reply;
         }
-        reply.message = label + " is now " + material + " #" + color + " in lane_data";
+        reply.message = skipped.length() ? "Not written: " + skipped
+                                         : label + " is now " + material + " #" + color + " in lane_data";
     }
     if (active) {
         String body = "{\"spool_id\":" + String(spoolId) + "}";
