@@ -57,7 +57,7 @@ welcome, whether it worked or not.
 
 The firmware builds for ESP32, ESP32-S3, ESP32-C3, ESP32-C6 and ESP32-C5
 without warnings. Its tag decoders and MIFARE key derivation give the same
-results as [FF_NFC](https://github.com/DIEHARDave/FF_NFC)'s for every tag
+results as [FF_NFC](https://github.com/DIEHARDave/lanetag-nfc)'s for every tag
 in FF_NFC's decoder tests, including its six OpenPrintTag dumps.
 
 ## Printer methods
@@ -77,7 +77,7 @@ Each printer on the reader's list uses one of these methods:
 | **Snapmaker U1**<br><br>Stock firmware | Snapmaker stock firmware | The head gets the tag's **material, vendor and color** with Snapmaker's own `SET_PRINT_FILAMENT_CONFIG` through Moonraker, the way an edit on the printer's screen sets it (vendor "Snapmaker" with its subtype for Snapmaker filament, else "Generic", so the slicer finds a profile). No Spoolman matching (that needs the Extended firmware's SpoolLink). Heads are not changed while the printer prints. Each reader is **always fixed to one head**. |
 | **FLSUN T1 / T1 Pro**<br><br>FF_NFC / FLSUN_NFC plugin | The [FLSUN_NFC](https://github.com/DIEHARDave/FLSUN_NFC) plugin (FF_NFC for the T1; Klipper model) | Same as FF_NFC: the whole read goes to the plugin, which looks the spool up in **Spoolman**, makes it Moonraker's **active spool** and fills in **lane_data**. One toolhead, so there's no slot prompt. |
 | **Flashforge AD5X / Creator 5**<br><br>Stock firmware | Flashforge firmware | Material and color through the printer's local API (`msConfig_cmd` on port 8898) - that is all the stock API offers. Needs the printer's **serial number** and **check code**. The stock screens can only draw their own 24 colors (a different set on each model), so the color is snapped to the closest one (CIEDE2000), and on the Creator 5 the material to its list. |
-| **Flashforge AD5X / Creator 5**<br><br>FF_NFC plugin | Zmod (AD5X, Creator 5) or Kiln OS (AD5X) with the [FF_NFC](https://github.com/DIEHARDave/FF_NFC) plugin | The **whole tag read** goes through Moonraker to the plugin (no extra port or service on the printer), which handles it exactly like a tag on a USB reader plugged into the printer: it decodes every format FF_NFC knows, looks the spool up in **Spoolman** (spool ID on the tag, or the tag's UID), shows its **slot popup on the printer's screen** (or takes the slot you insert filament into), sets the slot (on Zmod through zmod_afclite's `SET_SPOOL_ID` or Zmod's `CHANGE_ZCOLOR`, on Kiln OS with `IFS_SET_MATERIAL`), and hands the spool to the printer's lane_data producer (FF_NFC writes lane_data itself only where there is none). The reader's web page can pick the slot too. |
+| **Flashforge AD5X / Creator 5**<br><br>FF_NFC plugin | Zmod (AD5X, Creator 5) or Kiln OS (AD5X) with the [FF_NFC](https://github.com/DIEHARDave/lanetag-nfc) plugin | The **whole tag read** goes through Moonraker to the plugin (no extra port or service on the printer), which handles it exactly like a tag on a USB reader plugged into the printer: it decodes every format FF_NFC knows, looks the spool up in **Spoolman** (spool ID on the tag, or the tag's UID), shows its **slot popup on the printer's screen** (or takes the slot you insert filament into), sets the slot (on Zmod through zmod_afclite's `SET_SPOOL_ID` or Zmod's `CHANGE_ZCOLOR`, on Kiln OS with `IFS_SET_MATERIAL`), and hands the spool to the printer's lane_data producer (FF_NFC writes lane_data itself only where there is none). The reader's web page can pick the slot too. |
 | **Flashforge AD5X / Creator 5**<br><br>Zmod basic | Zmod, no plugin | Material and color go to the slot through Moonraker (`CHANGE_ZCOLOR`), snapped to Zmod's material list and color palette. Zmod then updates the slot's **lane_data** itself (it is the producer there), so OrcaSlicer sees the palette color. No Spoolman lookup. |
 | **Spoolman (no printer)**<br><br>Spoolman API | A [Spoolman](https://github.com/Donkie/Spoolman) server (port 7912) | No printer: the reader is a **Spoolman station** (by the shelf, the dryer, the scale). The spool is the one whose ID is on the tag, else the one with the tag's UID in its **Card UIDs** field (or nfc2klipper's `nfc_id`), else the only spool with the tag's brand, material and color, and the tag's UID is then added to its Card UIDs. With **Add them as new spools** (the default), a tag with filament data that matches nothing becomes a new spool (vendor and filament reused when Spoolman has them, "Card UIDs" field created if missing). An optional **location** is set on every scanned spool. The reply names the spool and its remaining weight. These are the UIDs FF_NFC, zmod_afclite and the U1's SpoolLink match, so spools bound here are found by those printers too. |
 
@@ -878,12 +878,12 @@ progress and the printers found so far),
 {"url": release file, "sha256": hex}` (install a release from GitHub) with
 `GET /api/ota` (its progress). The protocol between the
 reader and FF_NFC is in FF_NFC's
-[docs/remote-api.md](https://github.com/DIEHARDave/FF_NFC/blob/main/docs/remote-api.md).
+[docs/remote-api.md](https://github.com/DIEHARDave/lanetag-nfc/blob/main/docs/remote-api.md).
 
 ## Credits
 
 The tag reading, decoders and key derivations are ported from
-[FF_NFC](https://github.com/DIEHARDave/FF_NFC), which adapted them from
+[FF_NFC](https://github.com/DIEHARDave/lanetag-nfc), which adapted them from
 [OpenRFID](https://github.com/suchmememanyskill/OpenRFID) (GPL-3.0), building
 on the Bambu Research Group RFID guide, the Creality CFS RFID research,
 DnG-Crafts' ACE-RFID and U1-RFID, and the TigerTag project. The stock
