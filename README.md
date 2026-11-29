@@ -52,7 +52,7 @@ welcome, whether it worked or not.
 | **Bambu, Creality, Qidi, Anycubic** | | All four (emulated printers only) |
 | **Spoolman (no printer)** | Spoolman 0.27.0 | |
 | **Readers** | PN532 over I2C and HSU (ESP32-C3, classic ESP32); RC522 (ESP32-C3) | PN532 over SPI; PN5180 (it builds; its driver follows the NXP datasheet and FF_NFC's command layer) |
-| **Tags** | OpenSpool (NTAG), Snapmaker and Bambu Lab (MIFARE Classic, keys derived from the UID) | Creality tags; OpenTag3D and TigerTag; OpenPrintTag on a real PN5180 |
+| **Tags** | OpenSpool (NTAG); Snapmaker, Bambu Lab and Creality (MIFARE Classic, keys derived from the UID; Creality read on a PN532 with lanetag-nfc, whose decoder and keys LaneTag matches) | OpenTag3D and TigerTag; OpenPrintTag on a real PN5180 |
 | **Boards** | See [Tested boards and screens](#tested-boards-and-screens); the CYD's touch buttons work with an AD5X on FF_NFC | ESP32-S3 |
 
 The firmware builds for ESP32, ESP32-S3, ESP32-C3, ESP32-C6 and ESP32-C5
