@@ -52,7 +52,7 @@ bool isDigits(const String &text) {
 }
 
 // Bed temperature defaults by material, for formats that only carry
-// nozzle temperatures (FF_NFC's MATERIAL_DEFAULTS).
+// nozzle temperatures (LaneTag for Klipper's MATERIAL_DEFAULTS).
 Filament withDefaults(Filament f) {
     static const struct { const char *material; int bed; } DEFAULTS[] = {
         {"PLA", 55}, {"PLA-CF", 60}, {"PETG", 70}, {"PETG-CF", 70}, {"ABS", 95},
@@ -169,7 +169,7 @@ Filament decodeOpenPrintTag(const Tag &, const std::vector<NdefRecord> &records)
 Filament decodeOpenTag3D(const Tag &, const std::vector<NdefRecord> &records) {
     for (auto &record : records) {
         if (record.mime() != "application/opentag3d" || record.payload.size() < 2) continue;
-        // Short payloads read as zero-padded, as FF_NFC does.
+        // Short payloads read as zero-padded, as LaneTag for Klipper does.
         std::vector<uint8_t> p = record.payload;
         uint16_t version = be16(p.data());
         Filament f;

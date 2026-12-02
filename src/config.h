@@ -10,7 +10,7 @@
 
 // How a scan reaches a printer.
 enum class Method : uint8_t {
-    FfNfc = 0,      // Zmod or Kiln OS + the FF_NFC plugin (zmod_nfc before), or FLSUN_NFC: the
+    FfNfc = 0,      // Zmod or Kiln OS + the LaneTag for Klipper plugin (zmod_nfc before; FLSUN_NFC on the T1 before): the
                     // raw tag read goes through Moonraker to the plugin's endpoint,
                     // which decodes it, looks it up in Spoolman and shows its slot
                     // prompt, like a USB reader on the printer
@@ -119,7 +119,7 @@ struct PrinterConfig {
     // same way. A single slot needs no asking either.
     bool canAsk() const { return model != Model::SnapmakerU1 && slotCount() > 1; }
     // What the reader's screens offer: Spoolman has no slots at all, and
-    // Ask only where the printer's own screen asks (FF_NFC).
+    // Ask only where the printer's own screen asks (LaneTag for Klipper).
     bool hasSlots() const { return model != Model::Spoolman; }
     bool screenAsk() const { return method == Method::FfNfc && canAsk(); }
     uint16_t effectivePort() const;

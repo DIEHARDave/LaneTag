@@ -2,7 +2,7 @@
 // filament tag reader for 3D printers.
 //
 // A scanned tag goes to the active printer (chosen on the web page):
-//   ff_nfc      the whole read goes to the FF_NFC plugin (Zmod or Kiln OS;
+//   ff_nfc      the whole read goes to the LaneTag for Klipper plugin (Zmod or Kiln OS;
 //               zmod_nfc before), which decodes it, looks it up in Spoolman
 //               and shows its slot prompt
 //   zmod_basic  material and color go to Zmod through Moonraker, plus
@@ -274,7 +274,7 @@ void App::handleTag(const Tag &tag) {
         return;
     }
     last.printer = config.active;
-    // Sending can take seconds (FF_NFC waits for Spoolman); show the
+    // Sending can take seconds (LaneTag for Klipper waits for Spoolman); show the
     // filament meanwhile.
     auto sending = [&] {
         last.ok = true;
@@ -295,7 +295,7 @@ void App::handleTag(const Tag &tag) {
     if (!last.filament.hasFilamentData() && !takesSpoolOnlyTags(printer->method)) {
         last.status = last.filament.spoolId
                           ? "This tag only names Spoolman spool " + String(last.filament.spoolId) +
-                                "; only the FF_NFC method can look it up"
+                                "; only the LaneTag for Klipper method can look it up"
                           : "No filament data found on this tag";
         feedback.play(Signal::Failure);
         return;
@@ -339,7 +339,7 @@ PrinterReply App::assignLast(int index, int slot) {
         return reply;
     }
     const PrinterConfig &printer = config.printers[index];
-    // An FF_NFC printer that has not seen this tag yet gets it first.
+    // An LaneTag for Klipper printer that has not seen this tag yet gets it first.
     if (printer.method == Method::FfNfc && last.printer != index) {
         reply = sendScan(printer, last.tag, readerName());
         last.printer = index;

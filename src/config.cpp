@@ -473,8 +473,8 @@ String configFromJson(Config &config, JsonObjectConst in, bool &restart) {
             p.name.trim();
             p.host.trim();
             String model = o["model"] | "ad5x";
-            // Unknown names, "zmod_nfc" from before FF_NFC among them, are
-            // FF_NFC.
+            // Unknown names, "zmod_nfc" from before LaneTag for Klipper among them, are
+            // LaneTag for Klipper.
             String method = o["method"] | "ff_nfc";
             p.model = model == "creator5"       ? Model::Creator5
                       : model == "snapmaker_u1" ? Model::SnapmakerU1

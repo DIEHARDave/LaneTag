@@ -78,7 +78,7 @@ String upper(String text) {
 }
 
 // Zmod material type for a tag's material: exact match, then the base
-// without filler or modifiers, then the fallbacks FF_NFC uses.
+// without filler or modifiers, then the fallbacks LaneTag for Klipper uses.
 String resolveMaterial(const String &input, JsonArrayConst validTypes) {
     String material = upper(input);
     std::vector<String> valid;
@@ -110,7 +110,7 @@ void rgbOf(uint32_t color, long &r, long &g, long &b) {
     b = color & 0xFF;
 }
 
-// Closest palette entry by the "redmean" weighted RGB distance (as FF_NFC
+// Closest palette entry by the "redmean" weighted RGB distance (as LaneTag for Klipper
 // and zmod_afclite snap colors to Zmod's palette).
 String nearestPalette(uint32_t color, JsonArrayConst palette) {
     String best;
@@ -242,9 +242,9 @@ String slotLabel(bool toolchanger, int slot) {
     return toolchanger ? "T" + String(slot - 1) : "Slot " + String(slot);
 }
 
-// --- FF_NFC (zmod_nfc before) ----------------------------------------------------
+// --- LaneTag for Klipper (zmod_nfc before) ----------------------------------------------------
 //
-// FF_NFC registers Klipper endpoints (ff_nfc/scan, ...), which Moonraker
+// LaneTag for Klipper registers Klipper endpoints (ff_nfc/scan, ...), which Moonraker
 // publishes on its HTTP API; no extra port on the printer.
 
 HttpResult moonraker(const PrinterConfig &printer, const String &path, const char *method,
@@ -259,10 +259,10 @@ String moonrakerFailure(const HttpResult &result, const JsonDocument &doc) {
     return describeFailure(result, doc);
 }
 
-const char *const NO_FF_NFC = "FF_NFC is not installed on the printer, or too old for network readers";
+const char *const NO_FF_NFC = "LaneTag for Klipper is not installed on the printer, or too old for network readers";
 
-// The plugin's name in Moonraker's paths: FF_NFC, or zmod_nfc on Zmod
-// printers not moved to FF_NFC yet. Whichever answered is kept per printer.
+// The plugin's name in Moonraker's paths: LaneTag for Klipper, or zmod_nfc on Zmod
+// printers not moved to LaneTag for Klipper yet. Whichever answered is kept per printer.
 const char *const NFC_PLUGINS[] = {"ff_nfc", "zmod_nfc"};
 std::map<String, int> nfcPluginOf;
 
@@ -322,15 +322,15 @@ void describeOutcome(PrinterReply &reply, JsonObjectConst remote) {
     else if (reply.outcome == "no_slot")
         reply.ok = false, reply.message = remote["message"] | "The printer has no such slot";
     else if (reply.outcome == "disabled")
-        reply.ok = false, reply.message = "FF_NFC is disabled on the printer (NFC_ENABLE turns it on)";
+        reply.ok = false, reply.message = "LaneTag for Klipper is disabled on the printer (NFC_ENABLE turns it on)";
     else if (reply.outcome == "printing")
-        reply.ok = false, reply.message = "The printer is printing; FF_NFC ignores tags while printing";
+        reply.ok = false, reply.message = "The printer is printing; LaneTag for Klipper ignores tags while printing";
     else if (reply.outcome == "no_data")
         reply.ok = false, reply.message = "The printer found no filament data on this tag";
     else if (reply.outcome == "incomplete")
         reply.ok = false, reply.message = "The tag left the reader too soon; hold it still and scan again";
     else if (reply.outcome == "error")
-        reply.ok = false, reply.message = String("FF_NFC: ") + (remote["error"] | "scan failed");
+        reply.ok = false, reply.message = String("LaneTag for Klipper: ") + (remote["error"] | "scan failed");
     else
         reply.message = reply.outcome;
     if (spoolman.length() && reply.ok) reply.message += " (Spoolman: " + spoolman + ")";
@@ -539,7 +539,7 @@ PrinterReply basicAssign(const PrinterConfig &printer, const Tag &tag, const Fil
     PrinterReply reply;
     if (!f.hasFilamentData()) {
         reply.message = f.spoolId ? "The tag only names Spoolman spool " + String(f.spoolId) +
-                                        "; the FF_NFC method looks those up"
+                                        "; the LaneTag for Klipper method looks those up"
                                   : "No filament data on this tag";
         return reply;
     }
@@ -1677,7 +1677,7 @@ int linkedSpool(const PrinterConfig &printer, const Tag &tag, String &note) {
 PrinterReply sendScan(const PrinterConfig &printer, const Tag &tag, const String &readerName, int slot) {
     if (printer.method == Method::FfNfc) return ffNfcScan(printer, tag, readerName, slot);
     PrinterReply reply;
-    reply.message = "only the FF_NFC method takes whole scans";
+    reply.message = "only the LaneTag for Klipper method takes whole scans";
     return reply;
 }
 

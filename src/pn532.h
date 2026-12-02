@@ -1,5 +1,5 @@
 // NXP PN532 over I2C, SPI or HSU (UART). ISO 14443A only: NTAG /
-// Ultralight, MIFARE Classic and ISO-DEP (Type 4). Port of FF_NFC's
+// Ultralight, MIFARE Classic and ISO-DEP (Type 4). Port of LaneTag for Klipper's
 // pn532.py.
 //
 // Board switches: I2C is SEL0=1 SEL1=0 (red/blue "PN532 NFC V3" boards:

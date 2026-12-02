@@ -116,7 +116,7 @@ input,select{width:100%;padding:8px 10px;border:1px solid var(--line);border-rad
     <div class="msg" id="printersMsg"></div>
     <div class="hint methods">
       <p>Pick a method per printer:</p>
-      <p><b>FF_NFC</b> sends the whole tag to the FF_NFC plugin (Zmod or Kiln OS), which shows its slot popup, matches Spoolman and fills lane data. On a FLSUN T1 (Klipper model) it goes to FLSUN_NFC, which makes the spool the active one.</p>
+      <p><b>LaneTag for Klipper</b> sends the whole tag to the LaneTag for Klipper plugin (Zmod, Kiln OS or FLSUN T1), which shows its slot popup, matches Spoolman and fills lane data. On a FLSUN T1 (Klipper model) it also makes the spool the active one.</p>
       <p><b>Zmod basic</b> sets the slot's color and material through Moonraker; no plugin needed.</p>
       <p><b>Stock</b> (Flashforge) uses Flashforge's local API: slot color and material only. It needs the printer's serial number and check code.</p>
       <p><b>Snapmaker U1, Extended firmware</b> (paxx12): each scan arrives as the head's own RFID read, and SpoolLink matches the tag in Spoolman. Each U1 reader is fixed to one head.</p>
@@ -127,7 +127,7 @@ input,select{width:100%;padding:8px 10px;border:1px solid var(--line);border-rad
       <p><b>Creality K1 / K2 / Hi</b> with a CFS gets the slot's material and color the way Creality Print sets it (stock firmware, nothing to enter but the IP address). Slots holding a Creality RFID spool are left to the CFS.</p>
       <p><b>Anycubic Kobra</b> (Kobra 3 / S1 generation) with an ACE in LAN mode gets the slot's material and color over its own MQTT broker. Turn LAN mode on at the printer; nothing else to enter.</p>
       <p><b>Qidi</b> Plus4 / Q2 / Max4 with a Box gets the slot's filament, color and vendor from the printer's own lists, as its RFID reader sets them (stock firmware, through Moonraker).</p>
-      <p><b>Spoolman (no printer)</b> makes this a stand-alone reader for Spoolman itself: enter the Spoolman server's IP address, port 7912. A scan finds the spool by the spool ID on the tag, by the tag's UID in the spool's Card UIDs, or as the only spool with the tag's brand, material and color (the tag is then bound to it), and it can add spools Spoolman does not have yet. Printers running FF_NFC, AFC-lite or SpoolLink find those spools by the same UIDs.</p>
+      <p><b>Spoolman (no printer)</b> makes this a stand-alone reader for Spoolman itself: enter the Spoolman server's IP address, port 7912. A scan finds the spool by the spool ID on the tag, by the tag's UID in the spool's Card UIDs, or as the only spool with the tag's brand, material and color (the tag is then bound to it), and it can add spools Spoolman does not have yet. Printers running LaneTag for Klipper, AFC-lite or SpoolLink find those spools by the same UIDs.</p>
     </div>
   </div>
 </section>
@@ -223,7 +223,7 @@ input,select{width:100%;padding:8px 10px;border:1px solid var(--line);border-rad
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const METHODS = {ff_nfc: "FF_NFC / FLSUN_NFC plugin", zmod_basic: "Zmod basic", stock: "Stock firmware", snapmaker: "Extended firmware", snapmaker_stock: "Stock firmware", bambu: "LAN mode (MQTT)", creality_cfs: "Stock firmware (CFS)", anycubic_ace: "LAN mode (ACE)", qidi_box: "Stock firmware (Box)", happy_hare: "Happy Hare MMU", afc: "AFC (Box Turtle, ...)", lane_data: "Moonraker lane data", spoolman: "Spoolman API"};
+const METHODS = {ff_nfc: "LaneTag for Klipper", zmod_basic: "Zmod basic", stock: "Stock firmware", snapmaker: "Extended firmware", snapmaker_stock: "Stock firmware", bambu: "LAN mode (MQTT)", creality_cfs: "Stock firmware (CFS)", anycubic_ace: "LAN mode (ACE)", qidi_box: "Stock firmware (Box)", happy_hare: "Happy Hare MMU", afc: "AFC (Box Turtle, ...)", lane_data: "Moonraker lane data", spoolman: "Spoolman API"};
 const MODELS = {ad5x: "Flashforge AD5X", creator5: "Flashforge Creator 5", snapmaker_u1: "Snapmaker U1", bambu: "Bambu Lab", ad5m: "Flashforge AD5M (Zmod / Forge-X)", creality: "Creality K1 / K2 / Hi", anycubic: "Anycubic Kobra (ACE)", qidi: "Qidi Plus4 / Q2 / Max4", klipper: "Klipper", spoolman: "Spoolman (no printer)"};
 // The printer list is shown in alphabetical order.
 const MODEL_ORDER = Object.entries(MODELS).sort((a, b) => a[1].localeCompare(b[1]));
@@ -532,7 +532,7 @@ function slotCount(p) {
   return 4;
 }
 
-// Only FF_NFC can ask on the printer's screen. With the other methods
+// Only LaneTag for Klipper can ask on the printer's screen. With the other methods
 // "ask" means picking the slot on this page after every scan.
 function slotOptions(p) {
   const ask = p.method === "ff_nfc" ? "Ask on the printer's screen" : "Ask on this web page";

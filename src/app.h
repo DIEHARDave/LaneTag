@@ -16,8 +16,8 @@ struct ScanRecord {
     bool waiting = false;       // a slot still has to be picked
     bool ok = false;
     String status;              // what happened, for the page
-    String printerTitle;        // FF_NFC: the printer's name for the spool
-    int printerSpool = 0;       // FF_NFC: the Spoolman spool the printer found
+    String printerTitle;        // LaneTag for Klipper: the printer's name for the spool
+    int printerSpool = 0;       // LaneTag for Klipper: the Spoolman spool the printer found
 };
 
 struct App {
@@ -44,7 +44,7 @@ struct App {
     void handleTag(const Tag &tag);
     // Put the last scan into a slot of printer index.
     PrinterReply assignLast(int printer, int slot);
-    // FF_NFC: send the last scan to printer index again (new prompt).
+    // LaneTag for Klipper: send the last scan to printer index again (new prompt).
     PrinterReply resendLast(int printer);
 
 private:

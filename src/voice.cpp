@@ -122,7 +122,7 @@ String act(int command) {
     }
     if (command == Ask) {
         PrinterConfig &printer = config.printers[config.active];
-        if (!printer.screenAsk()) return "Ask is for FF_NFC printers";
+        if (!printer.screenAsk()) return "Ask is for LaneTag for Klipper printers";
         printer.slot = 0;
         saveConfig(config);
         app.feedback.count(0);

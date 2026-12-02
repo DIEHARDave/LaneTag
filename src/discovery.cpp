@@ -341,9 +341,9 @@ void identifyMoonraker(const String &host) {
     int extruders = 0;
     for (JsonVariantConst o : objects["result"]["objects"].as<JsonArrayConst>()) {
         String name = o.as<String>();
-        // FF_NFC was zmod_nfc on Zmod before.
+        // LaneTag for Klipper was zmod_nfc on Zmod before.
         if (name == "ff_nfc" || name == "zmod_nfc") ffNfc = true;
-        // FLSUN_NFC: FF_NFC for the FLSUN T1, same endpoints.
+        // flsun_nfc: the T1 plugin before LaneTag for Klipper, same endpoints.
         if (name == "flsun_nfc") flsunNfc = true;
         if (name == "zmod" || name == "zmod_color" || name == "zmod_ifs" || name == "zmod_nfc") zmod = true;
         if (name == "ifs_materials") kiln = true;
@@ -370,9 +370,9 @@ void identifyMoonraker(const String &host) {
                                                    : Method::ZmodBasic;
         label = f.model == Model::Creator5 ? "Creator 5" : f.model == Model::AD5X ? "AD5X" : "AD5M";
         if (!ffNfc && f.model != Model::Adventurer5M)
-            f.note = "Zmod without the FF_NFC plugin: color and material only";
+            f.note = "Zmod without the LaneTag for Klipper plugin: color and material only";
     } else if (kiln && ffNfc) {
-        // Kiln OS on an AD5X (its IFS is ifs/ifs_materials) with FF_NFC.
+        // Kiln OS on an AD5X (its IFS is ifs/ifs_materials) with LaneTag for Klipper.
         f.model = Model::AD5X;
         f.method = Method::FfNfc;
         label = "AD5X";
@@ -381,7 +381,7 @@ void identifyMoonraker(const String &host) {
         f.method = spoolLink ? Method::Snapmaker : Method::SnapmakerStock;
         label = "U1";
     } else if (flsunNfc) {
-        // FLSUN T1 with FLSUN_NFC: one toolhead, FF_NFC's endpoints.
+        // FLSUN T1 with LaneTag for Klipper (or FLSUN_NFC): one toolhead, same endpoints.
         f.model = Model::Klipper;
         f.method = Method::FfNfc;
         label = "FLSUN T1";

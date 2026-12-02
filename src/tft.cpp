@@ -707,7 +707,7 @@ void Tft::drawScan() {
         brand = f.brand.length() ? f.brand : f.name;
         if (f.color >= 0) detail = String(colorName(f.color)) + "  #" + f.colorHex();
     } else if (last.printerTitle.length()) {
-        // FF_NFC decodes formats the reader does not know.
+        // LaneTag for Klipper decodes formats the reader does not know.
         name = last.printerTitle;
     } else {
         name = f.spoolId ? "Spool tag" : "Unknown tag";

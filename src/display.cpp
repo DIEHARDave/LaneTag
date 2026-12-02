@@ -501,7 +501,7 @@ void Display::scanText(String &name, String &brand, String &detail, String &stat
         int nozzle = f.nozzleTemp();
         if (nozzle) detail += (detail.length() ? "  " : "") + String(nozzle) + "°" "C";
     } else if (last.printerTitle.length()) {
-        // FF_NFC decodes formats the reader does not know.
+        // LaneTag for Klipper decodes formats the reader does not know.
         name = last.printerTitle;
     } else {
         name = f.spoolId ? "Spool tag" : "Unknown tag";
