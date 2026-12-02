@@ -5,7 +5,10 @@
   </picture>
 </p>
 
-# LaneTag
+# LaneTag Station Wi-Fi
+
+LaneTag Station Wi-Fi (formerly just "LaneTag") is the Wi-Fi station of the
+LaneTag family: it talks to the printers and Spoolman itself.
 
 > **Parts:** the printers, boards, readers and other gear that go with this project are listed at [projects.die-hard.net/gear](https://projects.die-hard.net/gear) (Amazon affiliate links).
 
@@ -39,7 +42,7 @@ IP addresses, and how each printer is reached.
 
 ## What has been tested
 
-LaneTag is an early release. The Flashforge printers were the first ones it
+LaneTag Station Wi-Fi is an early release. The Flashforge printers were the first ones it
 was built and tested on; the newer printer methods are tested against
 emulated printers and still wait for a run on a real one. Reports are
 welcome, whether it worked or not.
@@ -52,12 +55,12 @@ welcome, whether it worked or not.
 | **Bambu, Creality, Qidi, Anycubic** | | All four (emulated printers only) |
 | **Spoolman (no printer)** | Spoolman 0.27.0 | |
 | **Readers** | PN532 over I2C and HSU (ESP32-C3, classic ESP32); RC522 (ESP32-C3) | PN532 over SPI; PN5180 (it builds; its driver follows the NXP datasheet and FF_NFC's command layer) |
-| **Tags** | OpenSpool (NTAG); Snapmaker, Bambu Lab and Creality (MIFARE Classic, keys derived from the UID; Creality read on a PN532 with lanetag-nfc, whose decoder and keys LaneTag matches) | OpenTag3D and TigerTag; OpenPrintTag on a real PN5180 |
+| **Tags** | OpenSpool (NTAG); Snapmaker, Bambu Lab and Creality (MIFARE Classic, keys derived from the UID; Creality read on a PN532 with LaneTag for Klipper, whose decoder and keys LaneTag Station matches) | OpenTag3D and TigerTag; OpenPrintTag on a real PN5180 |
 | **Boards** | See [Tested boards and screens](#tested-boards-and-screens); the CYD's touch buttons work with an AD5X on FF_NFC | ESP32-S3 |
 
 The firmware builds for ESP32, ESP32-S3, ESP32-C3, ESP32-C6 and ESP32-C5
 without warnings. Its tag decoders and MIFARE key derivation give the same
-results as [FF_NFC](https://github.com/DIEHARDave/lanetag-nfc)'s for every tag
+results as [LaneTag for Klipper (FF_NFC)](https://github.com/DIEHARDave/lanetag-nfc)'s for every tag
 in FF_NFC's decoder tests, including its six OpenPrintTag dumps.
 
 ## Printer methods
@@ -68,7 +71,7 @@ Each printer on the reader's list uses one of these methods:
 |------------------|--------------|------------------|
 | **Klipper**<br><br>Happy Hare MMU | Klipper with [Happy Hare](https://github.com/moggieuk/Happy-Hare) | The gate gets the tag's material, color, name, vendor and temperature through Moonraker (`MMU_GATE_MAP`), plus the tag's UID (Happy Hare 4 keeps it with the gate). With Happy Hare's Spoolman support on, a tag naming a Spoolman spool assigns that spool to the gate; in **pull** mode, where the gate map comes from Spoolman, only such tags can change a gate (`MMU_SPOOLMAN`). OrcaSlicer reads Happy Hare's gate map by itself. Each reader covers four gates (0-3, 4-7, ...). |
 | **Klipper**<br><br>AFC | Klipper with [AFC](https://github.com/AFCProject/AFC-Klipper-Add-On) (Box Turtle, Night Owl, ...) | A tag naming a Spoolman spool is assigned to the lane with `SET_SPOOL_ID` (when AFC has Spoolman), and AFC fills in material, color, temperatures and weight from Spoolman; other tags set the lane's material, color and temperatures (`SET_MATERIAL`, `SET_COLOR`, `AFC_SET_SPOOL_TEMP`). AFC writes the lane's lane_data for OrcaSlicer itself. Each reader covers four lanes in AFC's order (whatever they are named). With **Tags naming a Spoolman spool: Go to the next lane loaded**, no lane is picked: the spool ID goes to AFC's `SET_NEXT_SPOOL_ID`, and AFC gives it to whichever lane you load next (other tags still go to the reader's slot). |
-| **Klipper**<br><br>Moonraker lane data | Any Klipper printer with Moonraker | The tool's entry in Moonraker's **lane_data** (read by OrcaSlicer's filament sync) gets the material, color, vendor, temperatures and Spoolman spool ID. On a printer with a **single lane**, a tag naming a Spoolman spool also makes it Moonraker's **active spool** (with Spoolman set up in Moonraker). Each reader covers up to four lanes (T0-T3, T4-T7, ...): one per extruder Klipper has, or as many as the printer's lane_data already lists when that is more (an AD5X's IFS feeds four lanes into one extruder). So a plain single-extruder printer only ever offers **T0**. Only fills a gap: on a printer whose lane_data already has a producer (AFC, Zmod, or a record with another `writer` such as HelixScreen or Kiln's `kiln_lanes`), LaneTag leaves lane_data alone and says who writes it ([lane-status-spec](https://github.com/prestonbrown/lane-status-spec) §5). |
+| **Klipper**<br><br>Moonraker lane data | Any Klipper printer with Moonraker | The tool's entry in Moonraker's **lane_data** (read by OrcaSlicer's filament sync) gets the material, color, vendor, temperatures and Spoolman spool ID. On a printer with a **single lane**, a tag naming a Spoolman spool also makes it Moonraker's **active spool** (with Spoolman set up in Moonraker). Each reader covers up to four lanes (T0-T3, T4-T7, ...): one per extruder Klipper has, or as many as the printer's lane_data already lists when that is more (an AD5X's IFS feeds four lanes into one extruder). So a plain single-extruder printer only ever offers **T0**. Only fills a gap: on a printer whose lane_data already has a producer (AFC, Zmod, or a record with another `writer` such as HelixScreen or Kiln's `kiln_lanes`), LaneTag Station leaves lane_data alone and says who writes it ([lane-status-spec](https://github.com/prestonbrown/lane-status-spec) §5). |
 | **Bambu Lab (X1, P1, A1, ...)**<br><br>LAN mode (MQTT) | Bambu firmware with LAN mode on | The tray's **material, color, nozzle temperatures and filament preset** go to the printer's own MQTT broker (TLS on port 8883, user `bblp`, the printer's **access code**) with `ams_filament_setting`, as Bambu Studio sets a tray. The preset is Bambu's own one from a Bambu tag, otherwise Bambu Studio's matching **Generic** preset (Generic PLA, PLA Silk, PETG-CF, ...). Each reader serves **one AMS** (trays A1-A4, B1-B4, ...) or the **external spool**. Needs the printer's **serial number** and **access code**; newer Bambu firmware only takes commands from other programs with **LAN Only mode and Developer Mode** on. No Spoolman. |
 | **Creality K1 / K1 Max / K1C / K2 / Hi**<br><br>Stock firmware (CFS) | A CFS, stock firmware | The slot's **material, color, nozzle temperatures** and the matching **entry of the printer's material library** go over the WebSocket Creality Print uses (port 9999, `modifyMaterial`), so the printer's screen and the slicer see it as if it had been picked in Creality Print. The library entry is the tag's own material on a Creality tag, else the tag's brand and material, else a Generic one of the material (its pressure advance comes along). Each reader serves **one CFS** (slots 1A-1D, 2A-2D, ...) or the **external spool**. Like Creality Print it leaves slots alone while the printer prints or the CFS feeds, and never touches a slot holding a Creality RFID spool (the CFS reads that tag itself). Nothing to enter but the IP address. No Spoolman. |
 | **Qidi Plus4 / Q2 / Max4**<br><br>Stock firmware (Box) | A Qidi Box, stock firmware | The slot gets the **filament profile, color and vendor** the way the Box's own RFID reader and Qidi Studio set them: three `SAVE_VARIABLE`s through Moonraker (stock Klipper, nothing to install), naming rows of the printer's own `officiall_filas_list.cfg`. The profile is the printer's entry for the tag's material, one named for the tag's modifier first (PLA Silk, PLA Matte, ...), then the Basic one; the color is the closest of the Box's palette (CIEDE2000), and the vendor the tag's brand when the Box knows it, else Generic. Each reader serves **one Box** (slots 1-4). Not while printing. Firmware that stores the newer filament codes (seen on an updated Q2) is refused with a message until that format is known. No Spoolman. |
@@ -77,7 +80,7 @@ Each printer on the reader's list uses one of these methods:
 | **Snapmaker U1**<br><br>Stock firmware | Snapmaker stock firmware | The head gets the tag's **material, vendor and color** with Snapmaker's own `SET_PRINT_FILAMENT_CONFIG` through Moonraker, the way an edit on the printer's screen sets it (vendor "Snapmaker" with its subtype for Snapmaker filament, else "Generic", so the slicer finds a profile). No Spoolman matching (that needs the Extended firmware's SpoolLink). Heads are not changed while the printer prints. Each reader is **always fixed to one head**. |
 | **FLSUN T1 / T1 Pro**<br><br>FF_NFC / FLSUN_NFC plugin | The [FLSUN_NFC](https://github.com/DIEHARDave/FLSUN_NFC) plugin (FF_NFC for the T1; Klipper model) | Same as FF_NFC: the whole read goes to the plugin, which looks the spool up in **Spoolman**, makes it Moonraker's **active spool** and fills in **lane_data**. One toolhead, so there's no slot prompt. |
 | **Flashforge AD5X / Creator 5**<br><br>Stock firmware | Flashforge firmware | Material and color through the printer's local API (`msConfig_cmd` on port 8898) - that is all the stock API offers. Needs the printer's **serial number** and **check code**. The stock screens can only draw their own 24 colors (a different set on each model), so the color is snapped to the closest one (CIEDE2000), and on the Creator 5 the material to its list. |
-| **Flashforge AD5X / Creator 5**<br><br>FF_NFC plugin | Zmod (AD5X, Creator 5) or Kiln OS (AD5X) with the [FF_NFC](https://github.com/DIEHARDave/lanetag-nfc) plugin | The **whole tag read** goes through Moonraker to the plugin (no extra port or service on the printer), which handles it exactly like a tag on a USB reader plugged into the printer: it decodes every format FF_NFC knows, looks the spool up in **Spoolman** (spool ID on the tag, or the tag's UID), shows its **slot popup on the printer's screen** (or takes the slot you insert filament into), sets the slot (on Zmod through zmod_afclite's `SET_SPOOL_ID` or Zmod's `CHANGE_ZCOLOR`, on Kiln OS with `IFS_SET_MATERIAL`), and hands the spool to the printer's lane_data producer (FF_NFC writes lane_data itself only where there is none). The reader's web page can pick the slot too. |
+| **Flashforge AD5X / Creator 5**<br><br>FF_NFC plugin | Zmod (AD5X, Creator 5) or Kiln OS (AD5X) with the [LaneTag for Klipper](https://github.com/DIEHARDave/lanetag-nfc) plugin (FF_NFC) | The **whole tag read** goes through Moonraker to the plugin (no extra port or service on the printer), which handles it exactly like a tag on a USB reader plugged into the printer: it decodes every format FF_NFC knows, looks the spool up in **Spoolman** (spool ID on the tag, or the tag's UID), shows its **slot popup on the printer's screen** (or takes the slot you insert filament into), sets the slot (on Zmod through zmod_afclite's `SET_SPOOL_ID` or Zmod's `CHANGE_ZCOLOR`, on Kiln OS with `IFS_SET_MATERIAL`), and hands the spool to the printer's lane_data producer (FF_NFC writes lane_data itself only where there is none). The reader's web page can pick the slot too. |
 | **Flashforge AD5X / Creator 5**<br><br>Zmod basic | Zmod, no plugin | Material and color go to the slot through Moonraker (`CHANGE_ZCOLOR`), snapped to Zmod's material list and color palette. Zmod then updates the slot's **lane_data** itself (it is the producer there), so OrcaSlicer sees the palette color. No Spoolman lookup. |
 | **Spoolman (no printer)**<br><br>Spoolman API | A [Spoolman](https://github.com/Donkie/Spoolman) server (port 7912) | No printer: the reader is a **Spoolman station** (by the shelf, the dryer, the scale). The spool is the one whose ID is on the tag, else the one with the tag's UID in its **Card UIDs** field (or nfc2klipper's `nfc_id`), else the only spool with the tag's brand, material and color, and the tag's UID is then added to its Card UIDs. With **Add them as new spools** (the default), a tag with filament data that matches nothing becomes a new spool (vendor and filament reused when Spoolman has them, "Card UIDs" field created if missing). An optional **location** is set on every scanned spool. The reply names the spool and its remaining weight. These are the UIDs FF_NFC, zmod_afclite and the U1's SpoolLink match, so spools bound here are found by those printers too. |
 
@@ -330,7 +333,7 @@ per board, named after the PlatformIO builds below:
   flasher [esptool-js](https://espressif.github.io/esptool-js/).
   It erases the reader's settings.
 * `lanetag-<version>-<board>.bin`: an update for a reader that already runs
-  LaneTag. Upload it under **Settings > Firmware**; settings are kept.
+  LaneTag Station Wi-Fi. Upload it under **Settings > Firmware**; settings are kept.
 
 The web page shows the running version and board under **Settings >
 Firmware**. **Check for updates** asks GitHub for the latest release (your
@@ -647,7 +650,7 @@ seconds (or hold BOOT while plugging it in) and flash again. Updates from
 Spoolman 0.27 and newer can follow a tag reader: in Spoolman's settings,
 under **Tag scanning**, a browser can pair with a reader (or auto-navigate)
 and then opens whatever spool or filament the reader scans. To make the
-LaneTag one of those readers, enter your Spoolman's address (`host` or
+LaneTag Station one of those readers, enter your Spoolman's address (`host` or
 `host:port`, port 7912 by default) under **Settings > Spoolman tag
 scanning > Report every scan to Spoolman at**. Every scan is then
 reported to Spoolman before it goes to the active printer, whichever
@@ -883,7 +886,7 @@ reader and FF_NFC is in FF_NFC's
 ## Credits
 
 The tag reading, decoders and key derivations are ported from
-[FF_NFC](https://github.com/DIEHARDave/lanetag-nfc), which adapted them from
+[LaneTag for Klipper (FF_NFC)](https://github.com/DIEHARDave/lanetag-nfc), which adapted them from
 [OpenRFID](https://github.com/suchmememanyskill/OpenRFID) (GPL-3.0), building
 on the Bambu Research Group RFID guide, the Creality CFS RFID research,
 DnG-Crafts' ACE-RFID and U1-RFID, and the TigerTag project. The stock

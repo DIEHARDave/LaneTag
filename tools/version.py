@@ -22,7 +22,7 @@ def git_version():
 
 
 version = os.environ.get("LANETAG_VERSION") or git_version() or "unknown"
-print("LaneTag %s (%s)" % (version, env["PIOENV"]))
+print("LaneTag Station Wi-Fi %s (%s)" % (version, env["PIOENV"]))
 
 folder = os.path.join(env.subst("$BUILD_DIR"), "generated")
 os.makedirs(folder, exist_ok=True)

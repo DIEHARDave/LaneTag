@@ -1,5 +1,5 @@
-// LaneTag: an ESP32 + PN532, RC522 or PN5180 network NFC/RFID filament tag
-// reader for 3D printers.
+// LaneTag Station Wi-Fi: an ESP32 + PN532, RC522 or PN5180 network NFC/RFID
+// filament tag reader for 3D printers.
 //
 // A scanned tag goes to the active printer (chosen on the web page):
 //   ff_nfc      the whole read goes to the FF_NFC plugin (Zmod or Kiln OS;
@@ -377,7 +377,7 @@ void setup() {
     Serial.begin(115200);
     delay(200);
     // 1 power-on, 3 software restart, 4 crash, 5-7 watchdog, 9 brownout.
-    log_i("LaneTag %s, reset reason %d", FIRMWARE_VERSION, (int)esp_reset_reason());
+    log_i("LaneTag Station Wi-Fi %s, reset reason %d", FIRMWARE_VERSION, (int)esp_reset_reason());
     loadConfig(app.config);
     app.feedback.begin(app.config.led, app.config.buzzerPin);
     sleepBegin();
