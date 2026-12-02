@@ -1,7 +1,13 @@
 """Generate the LaneTag logo SVGs (full lockup, dark variant, spool mark).
 
 Usage: python make_logo.py Poppins-Bold.ttf OUTPUT_DIR
-The wordmark is Poppins Bold (SIL OFL), converted to outlines.
+The wordmark is Poppins Bold (SIL OFL), converted to outlines. An orange
+"WI-FI" tag sits under the wordmark, right-aligned with its ink, like the
+"USB"/"HUB" tags of the other LaneTag logos, and orange Wi-Fi arcs leave
+the ESP32 board's bottom-left corner (this is LaneTag Station Wi-Fi). The
+tag and the arcs are their own <g id="esp32-tag"> and <g id="wifi">
+groups, so generators that build on lanetag-logo.svg can strip them
+before adding their own tag.
 """
 import math, sys
 from fontTools.ttLib import TTFont
@@ -231,9 +237,44 @@ def esp32(cx, cy, deg):
     return "\n".join(o), rot(bx + 8, by + 14, cx, cy, deg)
 
 
+WIFI_RADII, WIFI_A0, WIFI_A1, WIFI_W = (16, 30, 44), 100, 170, 7
+
+
+def wifi_corner(cx, cy, deg):
+    """The board's bottom-left corner, where the Wi-Fi arcs start."""
+    return rot(cx - 76 / 2 + 4, cy + 104 / 2 - 4, cx, cy, deg)
+
+
+def wifi_arcs(cx, cy, deg):
+    """Orange Wi-Fi arcs leaving the board's bottom-left corner, with a dark
+    casing so they read on light and dark backgrounds. Their own
+    <g id="wifi"> (no nested groups), so generators that build on
+    lanetag-logo.svg can strip it."""
+    ox, oy = wifi_corner(cx, cy, deg)
+    o = [f'<g id="wifi" transform="translate({f(ox)} {f(oy)}) rotate({deg})" fill="none" stroke-linecap="round">']
+    for r in WIFI_RADII:
+        x0, y0 = r * math.cos(math.radians(WIFI_A0)), r * math.sin(math.radians(WIFI_A0))
+        x1, y1 = r * math.cos(math.radians(WIFI_A1)), r * math.sin(math.radians(WIFI_A1))
+        d = f"M{f(x0)} {f(y0)}A{r} {r} 0 0 1 {f(x1)} {f(y1)}"
+        o.append(f'<path d="{d}" stroke="{INK}" stroke-width="{WIFI_W + 4}"/>')
+        o.append(f'<path d="{d}" stroke="{ORANGE}" stroke-width="{WIFI_W}"/>')
+    o.append("</g>")
+    return "\n".join(o)
+
+
+def wifi_bounds(cx, cy, deg):
+    ox, oy = wifi_corner(cx, cy, deg)
+    r = WIFI_RADII[-1] + (WIFI_W + 4) / 2
+    pts = []
+    for a in range(WIFI_A0, WIFI_A1 + 1, 5):
+        pts.append((ox + r * math.cos(math.radians(a + deg)), oy + r * math.sin(math.radians(a + deg))))
+    return pts
+
+
 def hardware(card_c, card_deg, esp_c, esp_deg):
     c_svg, a0 = card(*card_c, card_deg)
     e_svg, a1 = esp32(*esp_c, esp_deg)
+    e_svg += "\n" + wifi_arcs(*esp_c, esp_deg)
     # light cable with a dark casing so it reads over the slate flange and on any background
     d = f"M{f(a0[0])} {f(a0[1])}C{f(a0[0]-4)} {f(a0[1]+40)} {f(a1[0]-34)} {f(a1[1]-40)} {f(a1[0])} {f(a1[1])}"
     cable = (f'<g id="cable" fill="none" stroke-linecap="round">'
@@ -262,6 +303,41 @@ def wordmark(text_parts, x, baseline, size, tracking=-0.01):
     return "\n".join(o), pen_x
 
 
+def esp32_tag(x, baseline, size, word="WI-FI"):
+    """Orange tag under a wordmark set at (x, baseline, size), right-aligned
+    with its ink. At size 128 it matches the other family logos' tags
+    (text 40, pad 16, height 56, gap 18); scaled with the wordmark.
+    Returns the SVG group and the tag's bottom y."""
+    from fontTools.pens.boundsPen import BoundsPen
+    font = TTFont(FONT)
+    gs, cmap = font.getGlyphSet(), font.getBestCmap()
+    s = size / font["head"].unitsPerEm
+    pen_x, box = x, None
+    for ch in "LaneTag":
+        g = gs[cmap[ord(ch)]]
+        bp = BoundsPen(gs)
+        g.draw(TransformPen(bp, (s, 0, 0, -s, pen_x, baseline)))
+        if bp.bounds:
+            b = bp.bounds
+            box = b if box is None else (min(box[0], b[0]), min(box[1], b[1]), max(box[2], b[2]), max(box[3], b[3]))
+        pen_x += g.width * s - 0.01 * size
+    k = size / 128
+    tsize, pad_x, h, gap = 40 * k, 16 * k, 56 * k, 18 * k
+    ts = tsize / font["head"].unitsPerEm
+    tw = sum(gs[cmap[ord(ch)]].width * ts + 0.02 * tsize for ch in word) - 0.02 * tsize
+    rw = tw + 2 * pad_x
+    rx, top = box[2] - rw, box[3] + gap
+    # cap height of Poppins Bold ~0.7 em: centre the letters in the tag
+    px, ty, ds = rx + pad_x, top + h / 2 + 0.35 * tsize, []
+    for ch in word:
+        sp = SVGPathPen(gs, ntos=lambda v: f(v))
+        gs[cmap[ord(ch)]].draw(TransformPen(sp, (ts, 0, 0, -ts, px, ty)))
+        ds.append(sp.getCommands())
+        px += gs[cmap[ord(ch)]].width * ts + 0.02 * tsize
+    return (f'<g id="esp32-tag">\n<rect x="{f(rx)}" y="{f(top)}" width="{f(rw)}" height="{f(h)}" '
+            f'rx="{f(12 * k)}" fill="{ORANGE}"/>\n<path id="word-esp32" fill="{WHITE}" d="{"".join(ds)}"/>\n</g>'), top + h
+
+
 def doc(w, h, body, title):
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}">\n'
             f"<title>{title}</title>\n{body}\n</svg>\n")
@@ -272,11 +348,12 @@ sp = Spool(212, 200, 112, 150, (80, -6), (11, -1))
 spool = spool_svg(sp, "lt")
 hw = hardware(CARD_C, CARD_DEG, ESP_C, ESP_DEG)
 wm, end_x = wordmark([("Lane", SLATE_D), ("Tag", ORANGE)], 444, 244, 128)
+tag, _ = esp32_tag(444, 244, 128)
 W = math.ceil(end_x + 20)
-open(OUT + "/lanetag-logo.svg", "w", encoding="utf-8").write(doc(W, 400, "\n".join([spool, hw, wm]), "LaneTag"))
+open(OUT + "/lanetag-logo.svg", "w", encoding="utf-8").write(doc(W, 400, "\n".join([spool, hw, wm, tag]), "LaneTag Station Wi-Fi"))
 # dark-background variant: only "Lane" changes colour
 wm_dark, _ = wordmark([("Lane", "#eef2f6"), ("Tag", ORANGE)], 444, 244, 128)
-open(OUT + "/lanetag-logo-dark.svg", "w", encoding="utf-8").write(doc(W, 400, "\n".join([spool, hw, wm_dark]), "LaneTag"))
+open(OUT + "/lanetag-logo-dark.svg", "w", encoding="utf-8").write(doc(W, 400, "\n".join([spool, hw, wm_dark, tag]), "LaneTag Station Wi-Fi"))
 
 # icon mark: spool only, square
 sp2 = Spool(150, 200, 112, 150, (80, -6), (11, -1))
@@ -290,6 +367,7 @@ def icon_bounds():
     for (cx, cy), deg, w, top, h in ((CARD_C, CARD_DEG, 112, -56, 126), (ESP_C, ESP_DEG, 76, -52, 104)):
         x0, y0 = cx - w / 2, cy + top
         pts += [rot(x, y, cx, cy, deg) for x in (x0, x0 + w) for y in (y0, y0 + h)]
+    pts += wifi_bounds(*ESP_C, ESP_DEG)
     # back flange (rightmost/topmost), front face + rim (bottom)
     pts += [(292 + 112, 194 - 150), (212 - 112, 200 + 150), (223, 349 + 1)]
     xs, ys = [p[0] for p in pts], [p[1] for p in pts]
@@ -321,8 +399,9 @@ icon_dx = SW / 2 - (ix0 + ix1) / 2
 icon_dy = PAD - iy0
 base = PAD + (iy1 - iy0) + GAP - by0
 wm_st, _ = wordmark([("Lane", "#eef2f6"), ("Tag", ORANGE)], SW / 2 - (bx0 + bx1) / 2, base, WM_SIZE)
-SH = math.ceil(base + by1 + PAD)
+tag_st, tag_bot = esp32_tag(SW / 2 - (bx0 + bx1) / 2, base, WM_SIZE)
+SH = math.ceil(tag_bot + PAD)
 open(OUT + "/lanetag-logo-stacked-dark.svg", "w", encoding="utf-8").write(
-    doc(SW, SH, f'<g transform="translate({f(icon_dx)} {f(icon_dy)})">\n' + "\n".join([spool, hw]) + "\n</g>\n" + wm_st,
-        "LaneTag"))
+    doc(SW, SH, f'<g transform="translate({f(icon_dx)} {f(icon_dy)})">\n' + "\n".join([spool, hw]) + "\n</g>\n" + wm_st + "\n" + tag_st,
+        "LaneTag Station Wi-Fi"))
 print("width", W, "stacked", SW, SH)
