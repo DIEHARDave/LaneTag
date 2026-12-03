@@ -545,35 +545,34 @@ SlotList spoolmanStatus(const PrinterConfig &server) {
     return list;
 }
 
-bool listSpools(const String &base, const String &apiKey, JsonDocument &out, String &error) {
-    JsonDocument filter, spools;
-    JsonObject f = filter.add<JsonObject>();
-    f["id"] = true;
-    f["remaining_weight"] = true;
-    f["location"] = true;
-    f["filament"]["id"] = true;
-    f["filament"]["name"] = true;
-    f["filament"]["material"] = true;
-    f["filament"]["color_hex"] = true;
-    f["filament"]["multi_color_hexes"] = true;
-    f["filament"]["vendor"]["name"] = true;
-    if (!call(base, apiKey, "GET", "/spool?allow_archived=false&sort=id:desc", "", spools, error, &filter))
-        return false;
-    JsonArray list = out.to<JsonArray>();
-    for (JsonVariantConst spool : spools.as<JsonArrayConst>()) {
-        JsonObject o = list.add<JsonObject>();
-        o["id"] = spool["id"] | 0;
-        o["title"] = spoolTitle(spool);
-        o["color"] = spoolColor(spool);
-        o["filament"] = spool["filament"]["id"] | 0;
-        o["material"] = String(spool["filament"]["material"] | "");
-        o["vendor"] = String(spool["filament"]["vendor"]["name"] | "");
-        if (!spool["remaining_weight"].isNull()) o["remaining"] = (int)(spool["remaining_weight"] | 0.0f);
-        // A copy: a const char * would point into spools, gone on return.
-        String location = spool["location"] | "";
-        if (location.length()) o["location"] = location;
-    }
-    return true;
+bool listSpools(const String &base, const String &apiKey, const std::function<bool()> &onStart,
+                const std::function<void(JsonObjectConst)> &onRow, String &error) {
+    JsonDocument filter;
+    filter["id"] = true;
+    filter["remaining_weight"] = true;
+    filter["location"] = true;
+    filter["filament"]["id"] = true;
+    filter["filament"]["name"] = true;
+    filter["filament"]["material"] = true;
+    filter["filament"]["color_hex"] = true;
+    filter["filament"]["multi_color_hexes"] = true;
+    filter["filament"]["vendor"]["name"] = true;
+    return eachItem(
+        base, apiKey, "/spool?allow_archived=false&sort=id:desc", filter, [&](int) { return onStart(); },
+        [&](JsonVariantConst spool) {
+            JsonDocument row;
+            row["id"] = spool["id"] | 0;
+            row["title"] = spoolTitle(spool);
+            row["color"] = spoolColor(spool);
+            row["filament"] = spool["filament"]["id"] | 0;
+            row["material"] = String(spool["filament"]["material"] | "");
+            row["vendor"] = String(spool["filament"]["vendor"]["name"] | "");
+            if (!spool["remaining_weight"].isNull()) row["remaining"] = (int)(spool["remaining_weight"] | 0.0f);
+            String location = spool["location"] | "";
+            if (location.length()) row["location"] = location;
+            onRow(row.as<JsonObjectConst>());
+        },
+        error);
 }
 
 namespace {
@@ -623,27 +622,28 @@ bool fetchSpool(const String &base, const String &apiKey, int spoolId, SpoolData
     return true;
 }
 
-bool listFilaments(const String &base, const String &apiKey, JsonDocument &out, String &error) {
-    JsonDocument filter, filaments;
-    JsonObject f = filter.add<JsonObject>();
-    f["id"] = true;
-    f["name"] = true;
-    f["material"] = true;
-    f["color_hex"] = true;
-    f["multi_color_hexes"] = true;
-    f["vendor"]["name"] = true;
-    if (!call(base, apiKey, "GET", "/filament?sort=id:desc", "", filaments, error, &filter)) return false;
-    JsonArray list = out.to<JsonArray>();
-    for (JsonVariantConst filament : filaments.as<JsonArrayConst>()) {
-        JsonObject o = list.add<JsonObject>();
-        int id = filament["id"] | 0;
-        o["id"] = id;
-        o["title"] = filamentTitle(filament, "filament " + String(id));
-        o["color"] = filamentColor(filament);
-        o["material"] = String(filament["material"] | "");
-        o["vendor"] = String(filament["vendor"]["name"] | "");
-    }
-    return true;
+bool listFilaments(const String &base, const String &apiKey, const std::function<bool()> &onStart,
+                   const std::function<void(JsonObjectConst)> &onRow, String &error) {
+    JsonDocument filter;
+    filter["id"] = true;
+    filter["name"] = true;
+    filter["material"] = true;
+    filter["color_hex"] = true;
+    filter["multi_color_hexes"] = true;
+    filter["vendor"]["name"] = true;
+    return eachItem(
+        base, apiKey, "/filament?sort=id:desc", filter, [&](int) { return onStart(); },
+        [&](JsonVariantConst filament) {
+            JsonDocument row;
+            int id = filament["id"] | 0;
+            row["id"] = id;
+            row["title"] = filamentTitle(filament, "filament " + String(id));
+            row["color"] = filamentColor(filament);
+            row["material"] = String(filament["material"] | "");
+            row["vendor"] = String(filament["vendor"]["name"] | "");
+            onRow(row.as<JsonObjectConst>());
+        },
+        error);
 }
 
 bool fetchFilament(const String &base, const String &apiKey, int filamentId, SpoolData &spool, String &title,
@@ -730,3 +730,66 @@ bool unlinkTag(const String &base, const String &apiKey, const String &tagUid, S
     }
     return true;
 }
+
+bool eachItem(const String &base, const String &apiKey, const String &path, const JsonDocument &filter,
+              const std::function<bool(int)> &onCount, const std::function<void(JsonVariantConst)> &onItem,
+              String &error) {
+    if (WiFi.status() != WL_CONNECTED) {
+        error = "Wi-Fi is not connected";
+        return false;
+    }
+    WiFiClient client;
+    HTTPClient http;
+    http.setConnectTimeout(3000);
+    http.setTimeout(TIMEOUT);
+    http.useHTTP10(true);
+    if (!http.begin(client, base + "/api/v1" + path)) {
+        error = "bad address " + base;
+        return false;
+    }
+    if (apiKey.length()) http.addHeader("X-Api-Key", apiKey);
+    const char *headers[] = {"X-Total-Count"};
+    http.collectHeaders(headers, 1);
+    int code = http.GET();
+    if (code <= 0) {
+        error = "Spoolman not reachable: " + HTTPClient::errorToString(code);
+        http.end();
+        return false;
+    }
+    if (code < 200 || code >= 300) {
+        error = "Spoolman answered HTTP " + String(code);
+        http.end();
+        return false;
+    }
+    int total = http.header("X-Total-Count").toInt();
+    if (!onCount(total)) {
+        http.end();
+        return false;
+    }
+    // One element of the array at a time: only that one is in memory.
+    Stream &stream = http.getStream();
+    bool ok = stream.find('[');
+    while (ok) {
+        // "[]": nothing in the list.
+        while (stream.peek() == ' ' || stream.peek() == '\n' || stream.peek() == '\r') stream.read();
+        if (stream.peek() == ']') break;
+        JsonDocument item;
+        DeserializationError parsed = deserializeJson(item, stream, DeserializationOption::Filter(filter));
+        if (parsed) {
+            error = "Spoolman's reply was not readable (" + String(parsed.c_str()) + ")";
+            ok = false;
+            break;
+        }
+        onItem(item.as<JsonVariantConst>());
+        // A comma: another one follows; "]": the end.
+        int c;
+        do c = stream.read();
+        while (c == ' ' || c == '\n' || c == '\r' || c == '\t');
+        if (c != ',') break;
+    }
+    http.end();
+    return ok;
+}
+
+String spoolmanFilamentTitle(JsonVariantConst filament, const String &fallback) { return filamentTitle(filament, fallback); }
+String spoolmanFilamentColor(JsonVariantConst filament) { return filamentColor(filament); }

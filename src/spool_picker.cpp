@@ -4,8 +4,9 @@
 
 #include <ArduinoJson.h>
 
+#include <esp_heap_caps.h>
+
 #include <algorithm>
-#include <set>
 
 #include "app.h"
 #include "spoolman.h"
@@ -14,16 +15,31 @@ namespace {
 
 int32_t parseColor(const String &hex) { return hex.length() == 6 ? (int32_t)strtol(hex.c_str(), nullptr, 16) : -1; }
 
-PickItem itemOf(JsonVariantConst o) {
+// A spool or filament straight from Spoolman's list.
+PickItem itemOf(JsonVariantConst o, bool spool) {
+    JsonVariantConst filament = spool ? o["filament"] : o;
     PickItem item;
     item.id = o["id"] | 0;
-    item.color = parseColor(o["color"] | "");
-    item.title = o["title"] | "";
-    item.material = o["material"] | "";
-    item.vendor = o["vendor"] | "";
-    item.location = o["location"] | "";
-    item.remaining = o["remaining"] | -1;
+    item.color = parseColor(spoolmanFilamentColor(filament));
+    item.title = spoolmanFilamentTitle(filament, String(spool ? "spool " : "filament ") + String(item.id));
+    item.material = filament["material"] | "";
+    item.vendor = filament["vendor"]["name"] | "";
+    if (spool && !o["remaining_weight"].isNull()) item.remaining = (int)(o["remaining_weight"] | 0.0f);
     return item;
+}
+
+void filamentFields(JsonObject f) {
+    for (const char *key : {"name", "material", "color_hex", "multi_color_hexes"}) f[key] = true;
+    f["vendor"]["name"] = true;
+}
+
+// Room for count items in one piece (the list) and their text, with some
+// to spare for Wi-Fi and the screen. A failed allocation would restart the
+// board, so this is checked first.
+bool fits(size_t count) {
+    size_t list = count * sizeof(PickItem), text = count * 48;
+    return heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) > list + 4096 &&
+           heap_caps_get_free_size(MALLOC_CAP_8BIT) > list + text + 16384;
 }
 
 }  // namespace
@@ -33,21 +49,64 @@ String SpoolPicker::load(bool filaments) {
     filaments_ = filaments;
     String base, apiKey, error;
     if (!app.spoolmanServer(base, apiKey)) return "No Spoolman set up (web page: Printers or Settings)";
-    JsonDocument spools;
-    if (!listSpools(base, apiKey, spools, error)) return error;
-    if (!filaments) {
-        for (JsonVariantConst o : spools.as<JsonArrayConst>()) items_.push_back(itemOf(o));
-    } else {
-        std::set<int> used;
-        for (JsonVariantConst o : spools.as<JsonArrayConst>()) used.insert(o["filament"] | 0);
-        spools.clear();
-        JsonDocument list;
-        if (!listFilaments(base, apiKey, list, error)) return error;
-        for (JsonVariantConst o : list.as<JsonArrayConst>()) {
-            PickItem item = itemOf(o);
-            item.unused = !used.count(item.id);
-            items_.push_back(item);
+    // Spoolman's reply is read one spool at a time, straight into the list,
+    // which is sized once from X-Total-Count: the whole reply (or a growing
+    // list) would not fit next to Wi-Fi and the screen.
+    String tooMany;
+    auto room = [&](int total, std::vector<PickItem> *into, const char *what) {
+        if (total <= 0) total = 64;     // no count from Spoolman: the first 64
+        if (!fits(total)) {
+            tooMany = "Not enough memory for " + String(total) + " " + what + "; use the web page";
+            return false;
         }
+        if (into) into->reserve(total);
+        return true;
+    };
+    JsonDocument spoolFilter;
+    spoolFilter["id"] = true;
+    spoolFilter["remaining_weight"] = true;
+    filamentFields(spoolFilter["filament"].to<JsonObject>());
+    spoolFilter["filament"]["id"] = true;
+    const String spoolPath = "/spool?allow_archived=false&sort=id:desc";
+    if (!filaments) {
+        bool ok = eachItem(
+            base, apiKey, spoolPath, spoolFilter, [&](int total) { return room(total, &items_, "spools"); },
+            [&](JsonVariantConst o) {
+                if (items_.size() < items_.capacity()) items_.push_back(itemOf(o, true));
+            },
+            error);
+        if (!ok) return tooMany.length() ? tooMany : error;
+    } else {
+        // Which filaments have a spool: only their IDs.
+        std::vector<int> used;
+        JsonDocument idFilter;
+        idFilter["filament"]["id"] = true;
+        bool ok = eachItem(
+            base, apiKey, spoolPath, idFilter,
+            [&](int total) {
+                used.reserve(total > 0 ? total : 256);
+                return true;
+            },
+            [&](JsonVariantConst o) {
+                if (used.size() < used.capacity()) used.push_back(o["filament"]["id"] | 0);
+            },
+            error);
+        if (!ok) return error;
+        JsonDocument filamentFilter;
+        filamentFilter["id"] = true;
+        filamentFields(filamentFilter.to<JsonObject>());
+        filamentFilter["id"] = true;
+        ok = eachItem(
+            base, apiKey, "/filament?sort=id:desc", filamentFilter,
+            [&](int total) { return room(total, &items_, "filaments"); },
+            [&](JsonVariantConst o) {
+                if (items_.size() >= items_.capacity()) return;
+                PickItem item = itemOf(o, false);
+                item.unused = std::find(used.begin(), used.end(), item.id) == used.end();
+                items_.push_back(item);
+            },
+            error);
+        if (!ok) return tooMany.length() ? tooMany : error;
         // The ones nothing is tagged for yet first.
         std::stable_sort(items_.begin(), items_.end(),
                          [](const PickItem &a, const PickItem &b) { return a.unused && !b.unused; });
@@ -58,8 +117,9 @@ String SpoolPicker::load(bool filaments) {
 }
 
 void SpoolPicker::clear() {
-    items_.clear();
-    shown_.clear();
+    // Swapped out, so the memory really goes back.
+    std::vector<PickItem>().swap(items_);
+    std::vector<int>().swap(shown_);
     material_ = brand_ = "";
     loaded_ = false;
 }
@@ -95,6 +155,7 @@ void SpoolPicker::nextBrand() {
 
 void SpoolPicker::filter() {
     shown_.clear();
+    shown_.reserve(items_.size());
     for (size_t i = 0; i < items_.size(); i++) {
         const PickItem &item = items_[i];
         if (material_.length() && !item.material.equalsIgnoreCase(material_)) continue;

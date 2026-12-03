@@ -280,7 +280,11 @@ String wipeData(const Tag &tag, String &note) {
             return "";
         }
         if ((m[15] & 0x0F) != 0 || m[10] || m[11]) return "the tag is read-only or locked";
-        image = emptyArea(m[14] * 8);
+        // Only as far as the tag was read (its NDEF data, or more): past
+        // that is nothing a reader looks at, and some tags claim more
+        // memory than they take writes for.
+        size_t area = std::min((size_t)m[14] * 8, m.size() > 16 ? m.size() - 16 : 0);
+        image = emptyArea(std::max(area, (size_t)4));
         first = 4;
     } else {
         size_t blockSize = tag.blockSize;

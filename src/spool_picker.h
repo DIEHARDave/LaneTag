@@ -12,7 +12,6 @@ struct PickItem {
     String title;
     String material;
     String vendor;
-    String location;
     int remaining = -1;     // g; -1: unknown
     bool unused = false;    // filament list: no active spool of it yet
 };

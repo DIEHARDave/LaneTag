@@ -98,6 +98,8 @@ void handleStatus() {
     doc["ip"] = WiFi.localIP().toString();
     doc["rssi"] = WiFi.RSSI();
     doc["tx_power"] = (int)WiFi.getTxPower() / 4.0;
+    doc["heap"]["free"] = ESP.getFreeHeap();
+    doc["heap"]["largest"] = ESP.getMaxAllocHeap();
     JsonObject reader = doc["reader"].to<JsonObject>();
     reader["ok"] = app.reader.connected();
     reader["name"] = app.reader.describe();
@@ -485,6 +487,42 @@ void handleVoiceWav() {
 }
 #endif
 
+// {"<key>": [rows], "ok": true} (or "ok": false and "error"), sent a row at
+// a time as Spoolman's reply is read: the whole list need never be in
+// memory. An error before Spoolman answers is a plain 502.
+void sendList(const char *key, const std::function<bool(const std::function<bool()> &,
+                                                         const std::function<void(JsonObjectConst)> &, String &)> &list) {
+    bool started = false, first = true;
+    String error;
+    bool ok = list(
+        [&]() {
+            server.setContentLength(CONTENT_LENGTH_UNKNOWN);
+            server.send(200, "application/json", "");
+            server.sendContent(String("{\"") + key + "\":[");
+            started = true;
+            return true;
+        },
+        [&](JsonObjectConst row) {
+            String text;
+            serializeJson(row, text);
+            server.sendContent(first ? text : "," + text);
+            first = false;
+        },
+        error);
+    if (!started) {
+        sendError(502, error);
+        return;
+    }
+    JsonDocument end;
+    end["ok"] = ok;
+    if (!ok) end["error"] = error.length() ? error : String("Spoolman's reply ended early");
+    String tail;
+    serializeJson(end, tail);
+    tail[0] = ',';     // ",\"ok\":...}" after the list
+    server.sendContent("]" + tail);
+    server.sendContent("");
+}
+
 // GET /api/spools: Spoolman's spools, for picking one to write to a tag.
 void handleSpools() {
     if (!authorized()) return;
@@ -493,16 +531,8 @@ void handleSpools() {
         sendError(400, "no Spoolman set up: add a Spoolman entry on the Printers tab, or Spoolman's address under Settings");
         return;
     }
-    JsonDocument doc;
-    JsonDocument list;
-    if (!listSpools(base, apiKey, list, error)) {
-        sendError(502, error);
-        return;
-    }
-    doc["ok"] = true;
-    doc["spoolman"] = base;
-    doc["spools"] = list.as<JsonArray>();
-    sendJson(200, doc);
+    sendList("spools", [&](const std::function<bool()> &onStart, const std::function<void(JsonObjectConst)> &onRow,
+                           String &error) { return listSpools(base, apiKey, onStart, onRow, error); });
 }
 
 // GET /api/filaments: Spoolman's filaments, for a new spool of one.
@@ -513,14 +543,8 @@ void handleFilaments() {
         sendError(400, "no Spoolman set up: add a Spoolman entry on the Printers tab, or Spoolman's address under Settings");
         return;
     }
-    JsonDocument doc, list;
-    if (!listFilaments(base, apiKey, list, error)) {
-        sendError(502, error);
-        return;
-    }
-    doc["ok"] = true;
-    doc["filaments"] = list.as<JsonArray>();
-    sendJson(200, doc);
+    sendList("filaments", [&](const std::function<bool()> &onStart, const std::function<void(JsonObjectConst)> &onRow,
+                              String &error) { return listFilaments(base, apiKey, onStart, onRow, error); });
 }
 
 // POST /api/write {"spool": id, "format": "auto"|"openspool"|"openprinttag"}
