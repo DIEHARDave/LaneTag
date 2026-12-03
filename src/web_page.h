@@ -121,6 +121,7 @@ input,select{width:100%;padding:8px 10px;border:1px solid var(--line);border-rad
       <p><b>Stock</b> (Flashforge) uses Flashforge's local API: slot color and material only. It needs the printer's serial number and check code.</p>
       <p><b>Snapmaker U1, Extended firmware</b> (paxx12): each scan arrives as the head's own RFID read, and SpoolLink matches the tag in Spoolman. Each U1 reader is fixed to one head.</p>
       <p><b>Snapmaker U1, stock firmware</b>: a scan sets the head's material, vendor and color the way an edit on the screen does (no Spoolman matching).</p>
+      <p><b>Snapmaker U1, LaneTag for Klipper</b> (Extended firmware with LaneTag for Klipper in place of OpenRFID): the printer decodes the scan, finds or adds its spool in Spoolman and links the tag to it, then gives it to the head; SpoolLink loads that spool.</p>
       <p><b>Bambu Lab</b> (LAN mode) gets the tray's material, color and Generic preset over its MQTT broker. It needs the serial number and the LAN access code from the printer's network settings; newer firmware also needs Developer Mode.</p>
       <p><b>Klipper</b> printers go through Moonraker. <b>Happy Hare</b> sets the MMU gate map, <b>AFC</b> (Box Turtle, Night Owl, ...) sets a lane, and <b>lane data</b> fills Moonraker's lane_data for OrcaSlicer on any Klipper printer. Tags naming a Spoolman spool (by the spool ID on the tag, or by the tag's UID linked to a spool in the printer's Spoolman) are assigned through Spoolman.</p>
       <p><b>Flashforge AD5M</b> (Zmod or Forge-X) has no filament slots to set: use lane data.</p>
@@ -227,11 +228,11 @@ const METHODS = {ff_nfc: "LaneTag for Klipper", zmod_basic: "Zmod basic", stock:
 const MODELS = {ad5x: "Flashforge AD5X", creator5: "Flashforge Creator 5", snapmaker_u1: "Snapmaker U1", bambu: "Bambu Lab", ad5m: "Flashforge AD5M (Zmod / Forge-X)", creality: "Creality K1 / K2 / Hi", anycubic: "Anycubic Kobra (ACE)", qidi: "Qidi Plus4 / Q2 / Max4", klipper: "Klipper", spoolman: "Spoolman (no printer)"};
 // The printer list is shown in alphabetical order.
 const MODEL_ORDER = Object.entries(MODELS).sort((a, b) => a[1].localeCompare(b[1]));
-// The U1 runs only the Snapmaker method, which is only for the U1; it cannot
-// ask for the slot, so its readers are always fixed to a head. Bambu
-// printers likewise have a method of their own.
+// The U1 runs the Snapmaker methods (only for the U1) or LaneTag for Klipper;
+// it cannot ask for the slot, so its readers are always fixed to a head.
+// Bambu printers likewise have a method of their own.
 const U1 = "snapmaker_u1";
-const METHODS_FOR = {snapmaker_u1: ["snapmaker", "snapmaker_stock"], bambu: ["bambu"], klipper: ["happy_hare", "afc", "lane_data", "ff_nfc"], ad5m: ["lane_data"], creality: ["creality_cfs"], anycubic: ["anycubic_ace"], qidi: ["qidi_box"], spoolman: ["spoolman"]};
+const METHODS_FOR = {snapmaker_u1: ["snapmaker", "snapmaker_stock", "ff_nfc"], bambu: ["bambu"], klipper: ["happy_hare", "afc", "lane_data", "ff_nfc"], ad5m: ["lane_data"], creality: ["creality_cfs"], anycubic: ["anycubic_ace"], qidi: ["qidi_box"], spoolman: ["spoolman"]};
 const FLASHFORGE_METHODS = ["ff_nfc", "zmod_basic", "stock"];
 const methodsFor = model => METHODS_FOR[model] || FLASHFORGE_METHODS;
 const AMS_NAMES = {1: "AMS A", 2: "AMS B", 3: "AMS C", 4: "AMS D", 0: "External spool"};
