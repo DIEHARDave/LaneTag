@@ -37,6 +37,7 @@
 
 #include "app.h"
 #include "decoders.h"
+#include "scale.h"
 #include "sleep.h"
 #include "spoolman.h"
 #include "version.h"
@@ -120,6 +121,18 @@ void buttonLoop() {
 
 void setWifiPower() { applyWifiPower(); }
 
+// Wi-Fi power save off, for quick replies, except next to Bluetooth: with
+// both radios on, ESP-IDF needs modem sleep (coexistence aborts otherwise).
+void setWifiSleep() {
+#ifdef HAS_SCALE
+    if (app.config.scale.enabled && app.config.scale.source == ScaleSource::Bluetooth) {
+        WiFi.setSleep(true);
+        return;
+    }
+#endif
+    WiFi.setSleep(false);
+}
+
 String wifiFailure() {
     switch (WiFi.status()) {
     case WL_NO_SSID_AVAIL: return "network not found (the ESP32 only sees 2.4 GHz networks)";
@@ -195,7 +208,7 @@ void startWifi() {
         delay(100);
     }
     if (WiFi.status() == WL_CONNECTED) {
-        WiFi.setSleep(false);
+        setWifiSleep();
         log_i("Wi-Fi %s, IP %s", app.config.wifiSsid.c_str(), WiFi.localIP().toString().c_str());
     } else {
         // Keep trying the network in the background, with the setup
@@ -268,7 +281,7 @@ void App::handleTag(const Tag &tag) {
     // reports to its own server itself.
     String report = spoolmanBase(config.spoolmanReport);
     if (report.length() && !(printer && printer->model == Model::Spoolman && printer->baseUrl() == report))
-        reportScan(report, "", tag, last.filament, readerName());
+        last.reportedSpool = reportScan(report, "", tag, last.filament, readerName()).spoolId;
     if (!printer) {
         last.status = "No printer set up yet; add one on the Printers tab";
         return;
@@ -377,7 +390,7 @@ void setup() {
     Serial.begin(115200);
     delay(200);
     // 1 power-on, 3 software restart, 4 crash, 5-7 watchdog, 9 brownout.
-    log_i("LaneTag Station Wi-Fi %s, reset reason %d", FIRMWARE_VERSION, (int)esp_reset_reason());
+    log_i(PRODUCT_NAME " %s, reset reason %d", FIRMWARE_VERSION, (int)esp_reset_reason());
     loadConfig(app.config);
     app.feedback.begin(app.config.led, app.config.buzzerPin);
     sleepBegin();
@@ -393,6 +406,9 @@ void setup() {
     configTime(0, 0, "pool.ntp.org", "time.google.com");
     if (MDNS.begin(app.config.hostname.c_str())) MDNS.addService("http", "tcp", 80);
     webBegin();
+#ifdef HAS_SCALE
+    scale::begin();
+#endif
     // The sleep timer starts once on the network (joining can take 30 s).
     app.usedAt = millis();
 }
@@ -406,6 +422,9 @@ void loop() {
 #ifdef HAS_VOICE
     voice::loop();
 #endif
+#ifdef HAS_SCALE
+    scale::loop();
+#endif
     sleepLoop();
     if (app.apMode && app.config.wifiSsid.length()) {
         if (WiFi.status() == WL_CONNECTED) {
@@ -415,7 +434,7 @@ void loop() {
             WiFi.mode(WIFI_STA);
             setWifiPower();
             WiFi.setAutoReconnect(true);
-            WiFi.setSleep(false);
+            setWifiSleep();
             app.apMode = false;
             app.wifiError = "";
             app.feedback.setIdleBlink(false);

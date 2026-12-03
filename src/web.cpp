@@ -10,6 +10,7 @@
 #include "ota.h"
 #include "version.h"
 #include "voice.h"
+#include "scale.h"
 #include "web_page.h"
 
 namespace {
@@ -86,6 +87,7 @@ void handleStatus() {
     doc["device"] = app.config.hostname;
     doc["version"] = FIRMWARE_VERSION;
     doc["board"] = FIRMWARE_BOARD;
+    doc["product"] = PRODUCT_NAME;
     doc["ap"] = app.apMode;
     if (app.apMode) doc["ap_name"] = app.apName;
     if (app.wifiError.length()) doc["wifi_error"] = app.wifiError;
@@ -105,6 +107,9 @@ void handleStatus() {
     }
 #ifdef HAS_VOICE
     doc["voice"] = true;
+#endif
+#ifdef HAS_SCALE
+    scale::toJson(doc["scale"].to<JsonObject>());
 #endif
     doc["active"] = app.config.active;
     JsonArray printers = doc["printers"].to<JsonArray>();
@@ -331,6 +336,28 @@ void handleFound() {
     sendJson(200, doc);
 }
 
+#ifdef HAS_SCALE
+// POST /api/scale {"send": true} sends the weight on the pan for the last
+// scan to Spoolman; {"tare": true} zeroes the scale; {"calibrate": grams}
+// (HX711) says what the load on the pan weighs.
+void handleScale() {
+    if (!authorized()) return;
+    JsonDocument doc;
+    if (!readBody(doc)) return;
+    app.usedAt = millis();
+    String error = !doc["calibrate"].isNull() ? scale::calibrate(doc["calibrate"].as<float>())
+                   : (doc["tare"] | false)    ? scale::tare()
+                                              : scale::send();
+    if (error.length()) {
+        sendError(400, error);
+        return;
+    }
+    JsonDocument reply;
+    reply["ok"] = true;
+    sendJson(200, reply);
+}
+#endif
+
 #ifdef HAS_VOICE
 void handleVoice() {
     if (!authorized()) return;
@@ -543,6 +570,9 @@ void webBegin() {
     server.on("/api/discover", HTTP_POST, handleDiscover);
     server.on("/api/discover", HTTP_GET, handleFound);
     server.on("/api/restart", HTTP_POST, handleRestart);
+#ifdef HAS_SCALE
+    server.on("/api/scale", HTTP_POST, handleScale);
+#endif
 #ifdef HAS_VOICE
     server.on("/api/voice", HTTP_GET, handleVoice);
     server.on("/api/voice", HTTP_POST, handleVoicePost);

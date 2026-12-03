@@ -11,3 +11,4 @@
 #ifndef FIRMWARE_BOARD
 #define FIRMWARE_BOARD "unknown"
 #endif
+#define PRODUCT_NAME "LaneTag Station Wi-Fi"

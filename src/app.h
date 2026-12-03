@@ -18,6 +18,7 @@ struct ScanRecord {
     String status;              // what happened, for the page
     String printerTitle;        // LaneTag for Klipper: the printer's name for the spool
     int printerSpool = 0;       // LaneTag for Klipper: the Spoolman spool the printer found
+    int reportedSpool = 0;      // the spool Spoolman's tag scanning matched (spoolman_report)
 };
 
 struct App {

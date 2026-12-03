@@ -670,6 +670,73 @@ Spoolman resolves a scan through the tags linked in Spoolman itself. A
 spools once at a Spoolman entry is enough for the browser to know them
 afterwards.
 
+### Weighing spools on a scale (experimental)
+
+Every build except `esp32-c5`, `esp32-c5-lcd`, `esp32-c6`, `esp32-c6-lcd`
+and `esp32-c6-touch-lcd` (no flash left for Bluetooth) can use a scale that
+weighs the scanned spool and sends the weight to Spoolman. It is off until
+you turn it on under **Settings > Scale**. The scale is a Bluetooth kitchen
+scale or a load cell wired to the board through an HX711 (**Settings >
+Scale > Kind**).
+
+Bluetooth: it reads the scale families
+[SpoolKid](https://github.com/marko-p/SpoolKid) reads:
+
+| Scale | Notes |
+|---|---|
+| Renpho smart nutrition scale (ES-SNG01) | Tare from the Scan tab |
+| Etekcity nutrition scales (ESN00 family) | |
+| "CA" scales: Futula Kitchen Scale ("Kitchen Scale3"), AccuWeight CK780BLE | |
+| AiLink / Elink scales (many rebadged kitchen scales) | The weight is masked until LaneTag knows the scale's zero (below) |
+
+**Load cell on an HX711:** wire the HX711 to 3.3 V, GND and two free GPIO
+pins (DT to DOUT, SCK to SCK; on a C3 with the PN532 on I2C 6/7, for example
+DOUT 3 and SCK 4; avoid the strapping pins 2, 8 and 9). Set **Kind** to
+**Load cell on an HX711** and the two pins. Then, once, on the Scan tab:
+press **Tare** with the pan empty, put something of known weight on, enter
+its grams and press **Calibrate**. Both are kept; press **Tare** again
+whenever the empty pan drifts. A weight counts as settled when one second
+of readings spreads over 3 g or less.
+
+Bluetooth: turn it on under **Settings > Scale** and set the scale's
+Bluetooth name (or the start of it, or its address). While LaneTag looks
+for the scale, the Scan tab lists the scales it hears nearby, with a
+**Use this scale** button. Then scan a spool's tag and put the spool on the
+scale, in either order. Once the weight settles, LaneTag sends the gross
+weight to Spoolman (`PUT /api/v1/spool/{id}/measure`). Spoolman takes off
+the empty spool's weight, set on the spool or its filament, and keeps what
+is left. The result appears as the scan's status:
+"Weighed 1012 g: 812 g left of ...".
+
+- **Which spool:** the spool the printer found for the tag, or the spool ID
+  on the tag. Failing those, LaneTag uses the spool Spoolman's tag scanning
+  matched or a tag linked to a spool in Spoolman.
+- **Which Spoolman:** the **Spoolman (no printer)** entry when it is the
+  active target, else the **Report every scan to Spoolman at** address, else
+  any Spoolman entry.
+- **When:** up to 2 minutes after a scan, and again when the settled weight
+  changes by 2 g or more. Less than 50 g is ignored. A spool left on the
+  scale from the last weighing is not sent to the next scanned tag. Set
+  **Send the weight** to **Only with the Send button** to send by hand from
+  the Scan tab.
+- **AiLink zero:** these scales send the weight XORed with a value of their
+  own, which is what they send with an empty pan. LaneTag learns it when the
+  empty pan rests for 4 seconds (the scale never calls an empty pan
+  settled), and keeps it for that scale. **Pan is empty** on the Scan tab
+  sets it at once.
+- The scale takes one Bluetooth connection: close its own app (and SpoolKid)
+  while LaneTag holds it. Scales switch themselves off when idle; LaneTag
+  reconnects when the scale is switched on again.
+
+Frame formats: SpoolKid's captures (Etekcity, CA, AiLink) and
+[ha-renpho-food-scale](https://github.com/lapelotanodobla/ha-renpho-food-scale)
+(Renpho). `tools/scale/test_scale_frames.cpp` checks the decoders on a PC
+against those frames. Tested on hardware: an ESP32-C3 with a Renpho ES-SNG01
+(weight, tare, sending to Spoolman). The other Bluetooth scales and the
+HX711 have not run on hardware yet. While a Bluetooth scale is on, Wi-Fi
+power saving stays on (Bluetooth and Wi-Fi share the radio), so the web page
+can answer a little slower.
+
 ### The display
 
 ![The reader on an Ideaspark ESP32 with its built-in two-color 0.96" OLED, after a Snapmaker PLA SnapSpeed spool went into slot 1 of an AD5X as Spoolman spool 14](docs/oled-display.jpg)
@@ -885,7 +952,9 @@ The page uses a small JSON API, also usable from scripts: `GET /api/status`
 progress and the printers found so far),
 `POST /api/restart`, `POST /update` (firmware upload), and `POST /api/ota
 {"url": release file, "sha256": hex}` (install a release from GitHub) with
-`GET /api/ota` (its progress). The protocol between the
+`GET /api/ota` (its progress). Builds with the scale (see above) add `POST /api/scale
+{"send": true}` (send the weight on the pan for the last scan),
+`{"tare": true}` and `{"calibrate": grams}` (HX711), and a `scale` object in `/api/status`. The protocol between the
 reader and LaneTag for Klipper is in that plugin's
 [docs/remote-api.md](https://github.com/DIEHARDave/lanetag-klipper/blob/main/docs/remote-api.md).
 
