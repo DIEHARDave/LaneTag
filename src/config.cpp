@@ -226,7 +226,9 @@ const char *methodName(Method method) {
 
 bool methodFits(Model model, Method method) {
     switch (model) {
-    case Model::SnapmakerU1: return method == Method::Snapmaker || method == Method::SnapmakerStock;
+    case Model::SnapmakerU1:
+        // FfNfc: LaneTag for Klipper on the Extended firmware.
+        return method == Method::Snapmaker || method == Method::SnapmakerStock || method == Method::FfNfc;
     case Model::Bambu: return method == Method::Bambu;
     case Model::Klipper:
         // FfNfc: FLSUN_NFC on the FLSUN T1.

@@ -377,8 +377,10 @@ void identifyMoonraker(const String &host) {
         f.method = Method::FfNfc;
         label = "AD5X";
     } else if (u1) {
+        // With LaneTag for Klipper in place of OpenRFID, scans go through it:
+        // it links the tag to its Spoolman spool before the head gets it.
         f.model = Model::SnapmakerU1;
-        f.method = spoolLink ? Method::Snapmaker : Method::SnapmakerStock;
+        f.method = ffNfc ? Method::FfNfc : spoolLink ? Method::Snapmaker : Method::SnapmakerStock;
         label = "U1";
     } else if (flsunNfc) {
         // FLSUN T1 with LaneTag for Klipper (or FLSUN_NFC): one toolhead, same endpoints.
