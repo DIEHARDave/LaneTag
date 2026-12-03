@@ -125,13 +125,14 @@ input,select{width:100%;padding:8px 10px;border:1px solid var(--line);border-rad
 <section id="write">
   <div class="card">
     <h2>Write a Spoolman spool to a tag</h2>
-    <div class="hint">Pick a spool, then hold a tag to the reader within a minute. NTAG tags get OpenSpool; ISO 15693 tags (ICODE SLIX2, PN5180 reader only) get OpenPrintTag. Only blank tags and tags that already hold OpenSpool or OpenPrintTag are written: vendor tags (Bambu Lab, Creality, Snapmaker) and locked tags are left alone.</div>
+    <div class="hint">Pick a spool, or a filament to add a new spool of it (Spoolman adds the spool once the tag is written), then hold a tag to the reader within a minute. NTAG tags get OpenSpool; ISO 15693 tags (ICODE SLIX2, PN5180 reader only) get OpenPrintTag. Only blank tags and tags that already hold OpenSpool or OpenPrintTag are written: vendor tags (Bambu Lab, Creality, Snapmaker) and locked tags are left alone.</div>
     <div class="status hidden" id="writeStatus"></div>
     <div class="actions">
       <button class="btn hidden" id="writeCancel">Cancel</button>
     </div>
     <div class="row" style="gap:8px;align-items:end">
-      <div style="flex:1"><label for="spoolFilter">Find a spool</label><input id="spoolFilter" placeholder="Name, material, #id or location"></div>
+      <div><label for="writeList">List</label><select id="writeList"><option value="spools">Spools</option><option value="filaments">Filaments (new spool)</option></select></div>
+      <div style="flex:1"><label for="spoolFilter">Find</label><input id="spoolFilter" placeholder="Name, material, #id or location"></div>
       <div><label for="writeFormat">Format</label><select id="writeFormat"><option value="auto">By tag type</option><option value="openspool">OpenSpool</option><option value="openprinttag">OpenPrintTag</option></select></div>
       <button class="btn" id="spoolReload">Reload</button>
     </div>
@@ -599,19 +600,30 @@ async function refresh() {
 }
 
 // --- Write tag ---
-let spools = null;
+let spools = null, filaments = null;
 async function loadSpools() {
-  setStatus($("spoolMsg"), "Loading spools from Spoolman…");
+  const fil = $("writeList").value === "filaments";
+  setStatus($("spoolMsg"), `Loading ${fil ? "filaments" : "spools"} from Spoolman…`);
   const r = await api("/api/spools");
-  if (!r.ok) { spools = null; $("spoolList").innerHTML = ""; setStatus($("spoolMsg"), r.error, false); return; }
+  const f = fil && r.ok ? await api("/api/filaments") : null;
+  const bad = !r.ok ? r : f && !f.ok ? f : null;
+  if (bad) { spools = filaments = null; $("spoolList").innerHTML = ""; setStatus($("spoolMsg"), bad.error, false); return; }
   spools = r.spools;
-  setStatus($("spoolMsg"), spools.length ? "" : "Spoolman has no spools", spools.length ? undefined : false);
+  if (f) {
+    // Filaments without an active spool first: the ones nothing is tagged for yet.
+    const used = new Set(spools.map(s => s.filament));
+    filaments = f.filaments.map(x => Object.assign(x, {unused: !used.has(x.id)}));
+    filaments.sort((a, b) => b.unused - a.unused);
+  }
+  const items = fil ? filaments : spools;
+  setStatus($("spoolMsg"), items.length ? "" : `Spoolman has no ${fil ? "filaments" : "spools"}`, items.length ? undefined : false);
   renderSpools();
 }
 function renderSpools() {
   const list = $("spoolList"), q = $("spoolFilter").value.trim().toLowerCase();
+  const fil = $("writeList").value === "filaments";
   list.innerHTML = "";
-  for (const s of spools || []) {
+  for (const s of (fil ? filaments : spools) || []) {
     const text = `#${s.id} ${s.title} ${s.location || ""}`.toLowerCase();
     if (q && !q.split(/\s+/).every(w => text.includes(w))) continue;
     const row = document.createElement("div");
@@ -621,31 +633,38 @@ function renderSpools() {
     if (s.color) dot.style.background = "#" + s.color;
     const info = document.createElement("div");
     const name = document.createElement("b");
-    name.textContent = `#${s.id} ${s.title}`;
+    name.textContent = fil ? s.title : `#${s.id} ${s.title}`;
     const sub = document.createElement("span");
     sub.className = "muted";
-    sub.textContent = [s.remaining !== undefined ? s.remaining + " g left" : "", s.location || ""].filter(x => x).join(" · ");
+    sub.textContent = fil ? `Filament #${s.id}` + (s.unused ? " · no spool yet" : "") + " · tap for a new spool"
+      : [s.remaining !== undefined ? s.remaining + " g left" : "", s.location || ""].filter(x => x).join(" · ");
     info.append(name, sub);
     row.append(dot, info);
-    row.onclick = () => startWrite(s.id);
+    row.onclick = () => fil ? startWrite(0, s.id, s.title) : startWrite(s.id);
     list.append(row);
   }
 }
-async function startWrite(id) {
-  setStatus($("writeStatus"), `Getting spool #${id} from Spoolman…`);
-  const r = await api("/api/write", {spool: id, format: $("writeFormat").value});
+async function startWrite(id, filament, title) {
+  setStatus($("writeStatus"), id ? `Getting spool #${id} from Spoolman…` : `Getting ${title} from Spoolman…`);
+  const r = await api("/api/write", id ? {spool: id, format: $("writeFormat").value} : {filament, format: $("writeFormat").value});
   if (!r.ok) { setStatus($("writeStatus"), r.error, false); return; }
   await refresh();
 }
+let writeSeen = "";
 function renderWrite() {
   const w = status.write;
+  // A spool just added for a filament: show it in the lists.
+  const seen = w ? w.state + w.spool : "";
+  if (w && w.state === "done" && seen !== writeSeen && writeSeen && spools) loadSpools();
+  writeSeen = seen;
   $("writeCancel").classList.toggle("hidden", !w || w.state !== "waiting");
   if (!w) return;
-  const head = `#${w.spool} ${w.title}: `;
+  const head = (w.spool ? `#${w.spool} ${w.title}` : `New spool of ${w.title}`) + ": ";
   if (w.state === "waiting") setStatus($("writeStatus"), head + w.message + ` (${w.left} s left)`);
   else setStatus($("writeStatus"), w.state === "done" ? w.message : head + w.message, w.state === "done");
 }
 $("spoolFilter").oninput = renderSpools;
+$("writeList").onchange = () => { if ($("writeList").value === "filaments" && !filaments) loadSpools(); else renderSpools(); };
 $("spoolReload").onclick = loadSpools;
 $("writeCancel").onclick = async () => { await api("/api/write", {cancel: true}); setStatus($("writeStatus"), ""); await refresh(); };
 

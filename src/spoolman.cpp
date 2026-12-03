@@ -123,8 +123,8 @@ bool hasUid(JsonVariantConst spool, const String &uid) {
     return normalizeUid(extraText(spool, NFC_ID)) == uid;
 }
 
-String spoolColor(JsonVariantConst spool) {
-    String colors = String(spool["filament"]["color_hex"] | "") + "," + String(spool["filament"]["multi_color_hexes"] | "");
+String filamentColor(JsonVariantConst filament) {
+    String colors = String(filament["color_hex"] | "") + "," + String(filament["multi_color_hexes"] | "");
     int start = 0;
     while (start < (int)colors.length()) {
         int comma = colors.indexOf(',', start);
@@ -141,10 +141,11 @@ String spoolColor(JsonVariantConst spool) {
     return "";
 }
 
+String spoolColor(JsonVariantConst spool) { return filamentColor(spool["filament"]); }
+
 // Vendor, material and name, each word once: filament names often repeat
 // the vendor or material ("PLA SnapSpeed").
-String spoolTitle(JsonVariantConst spool) {
-    JsonVariantConst filament = spool["filament"];
+String filamentTitle(JsonVariantConst filament, const String &fallback) {
     String parts[3] = {filament["vendor"]["name"] | "", filament["material"] | "", filament["name"] | ""};
     String title, lowered;
     for (auto &part : parts) {
@@ -162,8 +163,10 @@ String spoolTitle(JsonVariantConst spool) {
             start = space + 1;
         }
     }
-    return title.length() ? title : "spool " + String(spool["id"] | 0);
+    return title.length() ? title : fallback;
 }
+
+String spoolTitle(JsonVariantConst spool) { return filamentTitle(spool["filament"], "spool " + String(spool["id"] | 0)); }
 
 float density(const String &material) {
     String base = material;
@@ -548,6 +551,7 @@ bool listSpools(const String &base, const String &apiKey, JsonDocument &out, Str
     f["id"] = true;
     f["remaining_weight"] = true;
     f["location"] = true;
+    f["filament"]["id"] = true;
     f["filament"]["name"] = true;
     f["filament"]["material"] = true;
     f["filament"]["color_hex"] = true;
@@ -561,6 +565,7 @@ bool listSpools(const String &base, const String &apiKey, JsonDocument &out, Str
         o["id"] = spool["id"] | 0;
         o["title"] = spoolTitle(spool);
         o["color"] = spoolColor(spool);
+        o["filament"] = spool["filament"]["id"] | 0;
         if (!spool["remaining_weight"].isNull()) o["remaining"] = (int)(spool["remaining_weight"] | 0.0f);
         // A copy: a const char * would point into spools, gone on return.
         String location = spool["location"] | "";
@@ -569,23 +574,23 @@ bool listSpools(const String &base, const String &apiKey, JsonDocument &out, Str
     return true;
 }
 
-bool fetchSpool(const String &base, const String &apiKey, int spoolId, SpoolData &spool, String &title,
-                String &error) {
-    JsonDocument filter, doc;
-    for (const char *key : {"id", "initial_weight", "spool_weight", "used_weight"}) filter[key] = true;
-    JsonObject f = filter["filament"].to<JsonObject>();
-    for (const char *key : {"name", "material", "color_hex", "multi_color_hexes", "diameter", "density", "weight",
-                            "spool_weight", "settings_extruder_temp", "settings_bed_temp"})
-        f[key] = true;
+namespace {
+
+const char *const FILAMENT_FIELDS[] = {"id", "name", "material", "color_hex", "multi_color_hexes", "diameter", "density",
+                                       "weight", "spool_weight", "settings_extruder_temp", "settings_bed_temp"};
+
+void filamentFilter(JsonObject f) {
+    for (const char *key : FILAMENT_FIELDS) f[key] = true;
     f["vendor"]["name"] = true;
-    if (!call(base, apiKey, "GET", "/spool/" + String(spoolId), "", doc, error, &filter)) return false;
-    JsonVariantConst filament = doc["filament"];
+}
+
+// A filament's part of a tag; the weights are the filament's defaults.
+void filamentData(JsonVariantConst filament, SpoolData &spool) {
     spool = SpoolData();
-    spool.spoolId = doc["id"] | spoolId;
     spool.material = (const char *)(filament["material"] | "");
     spool.brand = (const char *)(filament["vendor"]["name"] | "");
     spool.name = (const char *)(filament["name"] | "");
-    String color = spoolColor(doc);
+    String color = filamentColor(filament);
     if (color.length() == 6) spool.color = strtol(color.c_str(), nullptr, 16);
     // An alpha in Spoolman's own color ("RRGGBBAA").
     String raw = filament["color_hex"] | "";
@@ -593,11 +598,75 @@ bool fetchSpool(const String &base, const String &apiKey, int spoolId, SpoolData
     if (raw.length() == 8) spool.alpha = strtol(raw.substring(6).c_str(), nullptr, 16);
     spool.diameter = filament["diameter"] | 0.0f;
     spool.density = filament["density"] | 0.0f;
-    spool.weight = (int)(doc["initial_weight"] | (filament["weight"] | 0.0f));
-    spool.spoolWeight = (int)(doc["spool_weight"] | (filament["spool_weight"] | 0.0f));
-    spool.usedWeight = (int)(doc["used_weight"] | 0.0f);
+    spool.weight = (int)(filament["weight"] | 0.0f);
+    spool.spoolWeight = (int)(filament["spool_weight"] | 0.0f);
     spool.nozzleTemp = filament["settings_extruder_temp"] | 0;
     spool.bedTemp = filament["settings_bed_temp"] | 0;
+}
+
+}  // namespace
+
+bool fetchSpool(const String &base, const String &apiKey, int spoolId, SpoolData &spool, String &title,
+                String &error) {
+    JsonDocument filter, doc;
+    for (const char *key : {"id", "initial_weight", "spool_weight", "used_weight"}) filter[key] = true;
+    filamentFilter(filter["filament"].to<JsonObject>());
+    if (!call(base, apiKey, "GET", "/spool/" + String(spoolId), "", doc, error, &filter)) return false;
+    filamentData(doc["filament"], spool);
+    spool.spoolId = doc["id"] | spoolId;
+    if (!doc["initial_weight"].isNull()) spool.weight = (int)(doc["initial_weight"] | 0.0f);
+    if (!doc["spool_weight"].isNull()) spool.spoolWeight = (int)(doc["spool_weight"] | 0.0f);
+    spool.usedWeight = (int)(doc["used_weight"] | 0.0f);
     title = spoolTitle(doc);
     return true;
+}
+
+bool listFilaments(const String &base, const String &apiKey, JsonDocument &out, String &error) {
+    JsonDocument filter, filaments;
+    JsonObject f = filter.add<JsonObject>();
+    f["id"] = true;
+    f["name"] = true;
+    f["material"] = true;
+    f["color_hex"] = true;
+    f["multi_color_hexes"] = true;
+    f["vendor"]["name"] = true;
+    if (!call(base, apiKey, "GET", "/filament?sort=id:desc", "", filaments, error, &filter)) return false;
+    JsonArray list = out.to<JsonArray>();
+    for (JsonVariantConst filament : filaments.as<JsonArrayConst>()) {
+        JsonObject o = list.add<JsonObject>();
+        int id = filament["id"] | 0;
+        o["id"] = id;
+        o["title"] = filamentTitle(filament, "filament " + String(id));
+        o["color"] = filamentColor(filament);
+    }
+    return true;
+}
+
+bool fetchFilament(const String &base, const String &apiKey, int filamentId, SpoolData &spool, String &title,
+                   String &error) {
+    JsonDocument filter, doc;
+    filamentFilter(filter.to<JsonObject>());
+    if (!call(base, apiKey, "GET", "/filament/" + String(filamentId), "", doc, error, &filter)) return false;
+    filamentData(doc, spool);
+    title = filamentTitle(doc, "filament " + String(filamentId));
+    return true;
+}
+
+int createSpool(const String &base, const String &apiKey, int filamentId, const SpoolData &weights, String &error) {
+    JsonDocument body, filter, doc;
+    body["filament_id"] = filamentId;
+    // Without these Spoolman leaves the new spool's weights empty (and shows
+    // nothing remaining).
+    if (weights.weight > 0) body["initial_weight"] = weights.weight;
+    if (weights.spoolWeight > 0) body["spool_weight"] = weights.spoolWeight;
+    filter["id"] = true;
+    if (!call(base, apiKey, "POST", "/spool", json(body), doc, error, &filter)) return 0;
+    int id = doc["id"] | 0;
+    if (!id) error = "Spoolman did not say which spool it added";
+    return id;
+}
+
+bool deleteSpool(const String &base, const String &apiKey, int spoolId, String &error) {
+    JsonDocument doc;
+    return call(base, apiKey, "DELETE", "/spool/" + String(spoolId), "", doc, error);
 }

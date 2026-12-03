@@ -48,6 +48,15 @@ SlotList spoolmanStatus(const PrinterConfig &server);
 // The spools that are not archived, for picking one to write to a tag:
 // [{id, title, color ("RRGGBB" or ""), remaining (g), location}].
 bool listSpools(const String &base, const String &apiKey, JsonDocument &out, String &error);
+// Every filament, for adding a spool of it: [{id, title, color}].
+bool listFilaments(const String &base, const String &apiKey, JsonDocument &out, String &error);
+// A filament, as a tag of a new spool of it describes it (spoolId 0).
+bool fetchFilament(const String &base, const String &apiKey, int filamentId, SpoolData &spool, String &title,
+                   String &error);
+// A new spool of a filament, full, with the filament's weights (from
+// fetchFilament); its ID, or 0.
+int createSpool(const String &base, const String &apiKey, int filamentId, const SpoolData &weights, String &error);
+bool deleteSpool(const String &base, const String &apiKey, int spoolId, String &error);
 // One spool, as a tag describes it; title is Spoolman's name for it.
 bool fetchSpool(const String &base, const String &apiKey, int spoolId, SpoolData &spool, String &title,
                 String &error);

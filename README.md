@@ -675,7 +675,10 @@ afterwards.
 The **Write tag** tab lists the spools in your Spoolman (the active
 Spoolman entry, else the address under **Settings > Spoolman tag
 scanning**, else any Spoolman entry). Pick one, then hold a tag to the
-reader within a minute:
+reader within a minute. Switch **List** to **Filaments** to tag a spool
+Spoolman does not have yet: filaments without an active spool come first,
+and picking one adds a new spool of it once a tag has been accepted (if
+the write then fails, that spool is removed again).
 
 * **NTAG213/215/216** (and other NFC Forum Type 2 tags) get
   [OpenSpool](https://openspool.io) JSON with the spool's material, color,
@@ -984,9 +987,10 @@ The page uses a small JSON API, also usable from scripts: `GET /api/status`
 `POST /api/test`, `POST /api/rescan`, `GET /api/networks`,
 `POST /api/discover` (start a printer search) and `GET /api/discover` (its
 progress and the printers found so far),
-`POST /api/restart`, `GET /api/spools` (Spoolman's spools), `POST /api/write
+`POST /api/restart`, `GET /api/spools` and `GET /api/filaments` (Spoolman's spools and filaments), `POST /api/write
 {"spool": id, "format": "auto"|"openspool"|"openprinttag"}` (write the
-spool to the next tag; `{"cancel": true}` stops waiting; progress in the
+spool to the next tag; `{"filament": id}` adds a new spool of that
+filament when the tag is written; `{"cancel": true}` stops waiting; progress in the
 `write` object of `/api/status`), `POST /update` (firmware upload), and `POST /api/ota
 {"url": release file, "sha256": hex}` (install a release from GitHub) with
 `GET /api/ota` (its progress). Builds with the scale (see above) add `POST /api/scale

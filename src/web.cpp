@@ -505,8 +505,27 @@ void handleSpools() {
     sendJson(200, doc);
 }
 
+// GET /api/filaments: Spoolman's filaments, for a new spool of one.
+void handleFilaments() {
+    if (!authorized()) return;
+    String base, apiKey, error;
+    if (!app.spoolmanServer(base, apiKey)) {
+        sendError(400, "no Spoolman set up: add a Spoolman entry on the Printers tab, or Spoolman's address under Settings");
+        return;
+    }
+    JsonDocument doc, list;
+    if (!listFilaments(base, apiKey, list, error)) {
+        sendError(502, error);
+        return;
+    }
+    doc["ok"] = true;
+    doc["filaments"] = list.as<JsonArray>();
+    sendJson(200, doc);
+}
+
 // POST /api/write {"spool": id, "format": "auto"|"openspool"|"openprinttag"}
-// waits for a tag to write the spool to; {"cancel": true} stops waiting.
+// waits for a tag to write the spool to; {"filament": id} instead adds a new
+// spool of that filament once a tag is taken; {"cancel": true} stops waiting.
 void handleWrite() {
     if (!authorized()) return;
     JsonDocument doc;
@@ -518,7 +537,7 @@ void handleWrite() {
         sendJson(200, reply);
         return;
     }
-    String error = tagwrite::start(doc["spool"] | 0, tagwrite::formatFromName(doc["format"] | "auto"));
+    String error = tagwrite::start(doc["spool"] | 0, doc["filament"] | 0, tagwrite::formatFromName(doc["format"] | "auto"));
     if (error.length()) {
         sendError(400, error);
         return;
@@ -622,6 +641,7 @@ void webBegin() {
     server.on("/api/discover", HTTP_GET, handleFound);
     server.on("/api/restart", HTTP_POST, handleRestart);
     server.on("/api/spools", HTTP_GET, handleSpools);
+    server.on("/api/filaments", HTTP_GET, handleFilaments);
     server.on("/api/write", HTTP_POST, handleWrite);
 #ifdef HAS_SCALE
     server.on("/api/scale", HTTP_POST, handleScale);

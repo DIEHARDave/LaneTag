@@ -26,6 +26,38 @@ String message;
 String written;         // the format written last
 uint32_t startedAt = 0;
 uint32_t bannerUntil = 0;
+// A new spool of this filament is added once a tag is taken (0: the spool
+// exists already).
+int filamentId = 0;
+int createdSpool = 0;   // added for the tag being written; dropped if that fails
+String serverBase, serverKey;
+
+// A spool for a filament pick, added in Spoolman just before the write.
+// False, with message set, when Spoolman would not add it.
+bool ensureSpool() {
+    if (spool.spoolId) return true;
+    String error;
+    int id = createSpool(serverBase, serverKey, filamentId, spool, error);
+    if (!id) {
+        message = "Spoolman did not add the spool: " + error;
+        return false;
+    }
+    spool.spoolId = createdSpool = id;
+    log_i("tag write: added spool %d of filament %d", id, filamentId);
+    return true;
+}
+
+// The spool added for a tag that was not written goes again.
+void dropNewSpool() {
+    if (!createdSpool) return;
+    String error;
+    if (!deleteSpool(serverBase, serverKey, createdSpool, error))
+        log_w("tag write: spool %d could not be removed again: %s", createdSpool, error.c_str());
+    createdSpool = 0;
+    spool.spoolId = 0;
+}
+
+String what() { return spool.spoolId ? "Spool #" + String(spool.spoolId) : "A new spool of " + title; }
 
 const char *formatName(Format f) {
     switch (f) {
@@ -58,6 +90,9 @@ void clearBanner() {
 }
 
 void finish(bool ok, const String &text) {
+    if (!ok) dropNewSpool();
+    createdSpool = 0;
+    if (ok) filamentId = 0;
     state = ok ? State::Done : State::Failed;
     message = text;
     app.feedback.play(ok ? Signal::Success : Signal::Failure);
@@ -68,6 +103,7 @@ void finish(bool ok, const String &text) {
 
 // Refused tags keep the spool waiting, so another tag can be held up.
 void refuse(const String &text) {
+    dropNewSpool();
     message = text + ". Hold another tag to the reader.";
     app.feedback.play(Signal::Failure);
     log_i("tag write refused: %s", text.c_str());
@@ -119,10 +155,14 @@ void writeType2(const Tag &tag) {
         refuse("OpenPrintTag is for ISO 15693 tags (ICODE SLIX2), this is an NTAG; use OpenSpool for it" + chipNote());
         return;
     }
+    if (!ensureSpool()) {
+        app.feedback.play(Signal::Failure);
+        return;
+    }
     std::string dropped;
     std::string json = openSpoolJson(spool, capacity, &dropped);
     if (json.empty()) {
-        refuse("Spool #" + String(spool.spoolId) + " does not fit this tag's " + String(capacity) +
+        refuse(what() + " does not fit this tag's " + String(capacity) +
                " bytes, even without the optional fields; use an NTAG215 or NTAG216");
         return;
     }
@@ -174,20 +214,24 @@ void writeType5(const Tag &tag) {
         return;
     }
     size_t capacity = memory - ccLen;
+    if (!ensureSpool()) {
+        app.feedback.play(Signal::Failure);
+        return;
+    }
     std::vector<uint8_t> message;
     std::string dropped;
     bool openPrintTag = format != Format::OpenSpool;
     if (openPrintTag) {
         auto payload = openPrintTagPayload(spool, capacity, ccLen, blockSize);
         if (payload.empty()) {
-            refuse("Spool #" + String(spool.spoolId) + " does not fit this tag's " + String(capacity) + " bytes as OpenPrintTag");
+            refuse(what() + " does not fit this tag's " + String(capacity) + " bytes as OpenPrintTag");
             return;
         }
         message = ndefMimeMessage(OPENPRINTTAG_MIME, payload);
     } else {
         std::string json = openSpoolJson(spool, capacity, &dropped);
         if (json.empty()) {
-            refuse("Spool #" + String(spool.spoolId) + " does not fit this tag's " + String(capacity) + " bytes");
+            refuse(what() + " does not fit this tag's " + String(capacity) + " bytes");
             return;
         }
         message = ndefMimeMessage(OPENSPOOL_MIME, std::vector<uint8_t>(json.begin(), json.end()));
@@ -223,26 +267,34 @@ Format formatFromName(const String &name) {
     return Format::Auto;
 }
 
-String start(int spoolId, Format f) {
-    if (spoolId <= 0) return "pick a spool";
+String start(int spoolId, int newOfFilament, Format f) {
+    if (spoolId <= 0 && newOfFilament <= 0) return "pick a spool or a filament";
     String base, apiKey;
     if (!app.spoolmanServer(base, apiKey))
         return "no Spoolman set up: add a Spoolman entry on the Printers tab, or Spoolman's address under Settings";
     SpoolData data;
     String name, error;
-    if (!fetchSpool(base, apiKey, spoolId, data, name, error)) return error;
+    bool ok = spoolId > 0 ? fetchSpool(base, apiKey, spoolId, data, name, error)
+                          : fetchFilament(base, apiKey, newOfFilament, data, name, error);
+    if (!ok) return error;
     spool = data;
     title = name;
     format = f;
+    filamentId = spoolId > 0 ? 0 : newOfFilament;
+    createdSpool = 0;
+    serverBase = base;
+    serverKey = apiKey;
     state = State::Waiting;
     startedAt = millis();
-    message = "Hold a tag to the reader";
+    message = filamentId ? "Hold a tag to the reader; the spool is added to Spoolman when it is written"
+                         : "Hold a tag to the reader";
     // A tag already lying on the reader counts too.
     app.reader.forget();
     app.quietUntil = 0;
     app.feedback.play(Signal::Waiting);
-    banner("Hold a tag to write #" + String(spoolId), 0);
-    log_i("tag write: waiting for a tag for spool %d (%s)", spoolId, title.c_str());
+    banner(filamentId ? String("Hold a tag for a new spool") : "Hold a tag to write #" + String(spoolId), 0);
+    log_i("tag write: waiting for a tag for %s %d (%s)", filamentId ? "a new spool of filament" : "spool",
+          filamentId ? filamentId : spoolId, title.c_str());
     return "";
 }
 
@@ -287,6 +339,7 @@ void toJson(JsonObject out) {
     if (state == State::None) return;
     out["state"] = stateName(state);
     out["spool"] = spool.spoolId;
+    if (filamentId) out["filament"] = filamentId;
     out["title"] = title;
     out["format"] = formatName(format);
     out["message"] = message;
