@@ -711,7 +711,10 @@ tags must be NDEF formatted (new NTAGs are); the reader never writes
 their one-time capability container. Nothing is locked after writing.
 
 Tested on a PC against LaneTag's and LaneTag for Klipper's decoders
-(`tools/tagwrite`); not yet written to a real tag.
+(`tools/tagwrite`). Writing and wiping NTAG tags (OpenSpool) works on real
+hardware: an ESP32-C3 and the CYD with a PN532, from the web page and the
+CYD touch picker. OpenPrintTag writing on ISO 15693 tags (PN5180) has not
+been tested on hardware yet.
 
 ### Weighing spools on a scale (experimental)
 
