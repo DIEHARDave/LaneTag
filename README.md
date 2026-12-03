@@ -664,12 +664,14 @@ Spoolman resolves a scan through the tags linked in Spoolman itself. A
 spools once at a Spoolman entry is enough for the browser to know them
 afterwards.
 
-### LaneTag Scale: weighing spools (experimental)
+### Weighing spools on a scale (experimental)
 
-The `esp32-c3-scale` build is the **LaneTag Scale**: the same reader, plus
-a scale that weighs the scanned spool and sends the weight to Spoolman. The
-scale is a Bluetooth kitchen scale or a load cell wired to the board
-through an HX711 (**Settings > Scale > Kind**).
+Every build except `esp32-c5`, `esp32-c5-lcd`, `esp32-c6`, `esp32-c6-lcd`
+and `esp32-c6-touch-lcd` (no flash left for Bluetooth) can use a scale that
+weighs the scanned spool and sends the weight to Spoolman. It is off until
+you turn it on under **Settings > Scale**. The scale is a Bluetooth kitchen
+scale or a load cell wired to the board through an HX711 (**Settings >
+Scale > Kind**).
 
 Bluetooth: it reads the scale families
 [SpoolKid](https://github.com/marko-p/SpoolKid) reads:
@@ -723,8 +725,11 @@ is left. The result appears as the scan's status:
 Frame formats: SpoolKid's captures (Etekcity, CA, AiLink) and
 [ha-renpho-food-scale](https://github.com/lapelotanodobla/ha-renpho-food-scale)
 (Renpho). `tools/scale/test_scale_frames.cpp` checks the decoders on a PC
-against those frames. This build has not run on hardware yet (neither a
-Bluetooth scale nor an HX711).
+against those frames. Tested on hardware: an ESP32-C3 with a Renpho ES-SNG01
+(weight, tare, sending to Spoolman). The other Bluetooth scales and the
+HX711 have not run on hardware yet. While a Bluetooth scale is on, Wi-Fi
+power saving stays on (Bluetooth and Wi-Fi share the radio), so the web page
+can answer a little slower.
 
 ### The display
 
@@ -941,7 +946,7 @@ The page uses a small JSON API, also usable from scripts: `GET /api/status`
 progress and the printers found so far),
 `POST /api/restart`, `POST /update` (firmware upload), and `POST /api/ota
 {"url": release file, "sha256": hex}` (install a release from GitHub) with
-`GET /api/ota` (its progress). Scale builds add `POST /api/scale
+`GET /api/ota` (its progress). Builds with the scale (see above) add `POST /api/scale
 {"send": true}` (send the weight on the pan for the last scan),
 `{"tare": true}` and `{"calibrate": grams}` (HX711), and a `scale` object in `/api/status`. The protocol between the
 reader and LaneTag for Klipper is in that plugin's

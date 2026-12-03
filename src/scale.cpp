@@ -306,7 +306,8 @@ void setState(State next) {
 
 void startSearch() {
     found = false;
-    linkUp = linkDown = false;
+    linkUp = false;
+    linkDown = false;
     renphoCommands = nullptr;
     NimBLEDevice::getScan()->start(SCAN_TIME, false, true);
     setState(State::Searching);
