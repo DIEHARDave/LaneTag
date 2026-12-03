@@ -121,6 +121,18 @@ void buttonLoop() {
 
 void setWifiPower() { applyWifiPower(); }
 
+// Wi-Fi power save off, for quick replies, except next to Bluetooth: with
+// both radios on, ESP-IDF needs modem sleep (coexistence aborts otherwise).
+void setWifiSleep() {
+#ifdef HAS_SCALE
+    if (app.config.scale.enabled && app.config.scale.source == ScaleSource::Bluetooth) {
+        WiFi.setSleep(true);
+        return;
+    }
+#endif
+    WiFi.setSleep(false);
+}
+
 String wifiFailure() {
     switch (WiFi.status()) {
     case WL_NO_SSID_AVAIL: return "network not found (the ESP32 only sees 2.4 GHz networks)";
@@ -196,7 +208,7 @@ void startWifi() {
         delay(100);
     }
     if (WiFi.status() == WL_CONNECTED) {
-        WiFi.setSleep(false);
+        setWifiSleep();
         log_i("Wi-Fi %s, IP %s", app.config.wifiSsid.c_str(), WiFi.localIP().toString().c_str());
     } else {
         // Keep trying the network in the background, with the setup
@@ -422,7 +434,7 @@ void loop() {
             WiFi.mode(WIFI_STA);
             setWifiPower();
             WiFi.setAutoReconnect(true);
-            WiFi.setSleep(false);
+            setWifiSleep();
             app.apMode = false;
             app.wifiError = "";
             app.feedback.setIdleBlink(false);

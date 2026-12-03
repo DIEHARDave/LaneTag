@@ -3,6 +3,7 @@
 #ifdef HAS_SCALE
 
 #include <NimBLEDevice.h>
+#include <WiFi.h>
 
 #include <algorithm>
 
@@ -437,6 +438,9 @@ void begin() {
     }
     strlcpy(wanted, app.config.scale.name.c_str(), sizeof(wanted));
     lower(wanted);
+    // Bluetooth next to Wi-Fi needs Wi-Fi modem sleep, or ESP-IDF's
+    // coexistence start aborts (coex_core_enable).
+    WiFi.setSleep(true);
     NimBLEDevice::init("");
     NimBLEScan *scan = NimBLEDevice::getScan();
     scan->setScanCallbacks(&scanCallbacks, true);
