@@ -3,9 +3,11 @@
 // Spoolman, which takes the empty spool's weight off and keeps what is
 // left (PUT /spool/{id}/measure).
 //
-// Scales read: Renpho's smart nutrition scale ES-SNG01 ("55 AA" frames on
-// service 1A10, notify 1A12, commands on 1A11; whole grams whatever the
-// display shows). Firmware built with HAS_SCALE only (NimBLE).
+// Scales read: the families SpoolKid reads (Renpho ES-SNG01, Etekcity
+// nutrition scales, "CA" scales such as Futula and AccuWeight, AiLink/Elink
+// scales); see scale_frames.h. Every notifying characteristic is listened
+// to, and each frame goes to whichever decoder knows it. Firmware built with
+// HAS_SCALE only (NimBLE): the LaneTag Station Scale builds.
 #pragma once
 
 #include <Arduino.h>
@@ -20,13 +22,11 @@ void begin();
 void loop();
 // Send the weight on the pan for the last scan now. "" or an error.
 String send();
-// Zero the scale (its Tare button). "" or an error.
+// Zero the scale: Renpho's tare command, or for AiLink scales (which cannot
+// be told) the resting empty pan taken as zero. "" or an error.
 String tare();
 // For /api/status.
 void toJson(JsonObject out);
-// One frame decoded: grams (signed), and whether it is the settled weight;
-// false when the frame carries no weight. Internal for tests.
-bool decodeWeight(const uint8_t *data, size_t length, int32_t &grams, bool &settled);
 #endif
 
 }  // namespace scale

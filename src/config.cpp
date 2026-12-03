@@ -322,6 +322,10 @@ void configToJson(const Config &config, JsonObject out, bool secrets) {
     scale["enabled"] = config.scale.enabled;
     scale["name"] = config.scale.name;
     scale["auto_send"] = config.scale.autoSend;
+    if (config.scale.zero >= 0) {
+        scale["zero_device"] = config.scale.zeroDevice;
+        scale["zero"] = config.scale.zero;
+    }
     JsonArray printers = out["printers"].to<JsonArray>();
     for (auto &p : config.printers) {
         JsonObject o = printers.add<JsonObject>();
@@ -470,6 +474,8 @@ String configFromJson(Config &config, JsonObjectConst in, bool &restart) {
         }
         if (!next.scale.name.length()) return "the scale needs its Bluetooth name";
         if (!scale["auto_send"].isNull()) next.scale.autoSend = scale["auto_send"].as<bool>();
+        if (scale["zero_device"].is<const char *>()) next.scale.zeroDevice = scale["zero_device"].as<const char *>();
+        if (!scale["zero"].isNull()) next.scale.zero = constrain(scale["zero"].as<int>(), -1, 0xFFFF);
     }
     JsonArrayConst printers = in["printers"];
     if (!printers.isNull()) {

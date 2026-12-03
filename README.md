@@ -664,15 +664,28 @@ Spoolman resolves a scan through the tags linked in Spoolman itself. A
 spools once at a Spoolman entry is enough for the browser to know them
 afterwards.
 
-### Weighing spools on a Bluetooth scale (experimental)
+### LaneTag Station Scale: weighing spools (experimental)
 
-The `esp32-c3-scale` build connects to a Renpho smart nutrition scale
-(**ES-SNG01**) over Bluetooth and sends a scanned spool's weight to
-Spoolman. Turn it on under **Settings > Bluetooth scale**. Then scan a spool's
-tag and put the spool on the scale, in either order. Once the weight settles,
-LaneTag sends the gross weight to Spoolman (`PUT /api/v1/spool/{id}/measure`).
-Spoolman takes off the empty spool's weight, set on the spool or its
-filament, and keeps what is left. The result appears as the scan's status:
+The `esp32-c3-scale` build is the **LaneTag Station Scale**: the same reader,
+plus a Bluetooth kitchen scale that weighs the scanned spool and sends the
+weight to Spoolman. It reads the scale families
+[SpoolKid](https://github.com/marko-p/SpoolKid) reads:
+
+| Scale | Notes |
+|---|---|
+| Renpho smart nutrition scale (ES-SNG01) | Tare from the Scan tab |
+| Etekcity nutrition scales (ESN00 family) | |
+| "CA" scales: Futula Kitchen Scale ("Kitchen Scale3"), AccuWeight CK780BLE | |
+| AiLink / Elink scales (many rebadged kitchen scales) | The weight is masked until LaneTag knows the scale's zero (below) |
+
+Turn it on under **Settings > Bluetooth scale** and set the scale's
+Bluetooth name (or the start of it, or its address). While LaneTag looks
+for the scale, the Scan tab lists the scales it hears nearby, with a
+**Use this scale** button. Then scan a spool's tag and put the spool on the
+scale, in either order. Once the weight settles, LaneTag sends the gross
+weight to Spoolman (`PUT /api/v1/spool/{id}/measure`). Spoolman takes off
+the empty spool's weight, set on the spool or its filament, and keeps what
+is left. The result appears as the scan's status:
 "Weighed 1012 g: 812 g left of ...".
 
 - **Which spool:** the spool the printer found for the tag, or the spool ID
@@ -685,14 +698,20 @@ filament, and keeps what is left. The result appears as the scan's status:
   changes by 2 g or more. Less than 50 g is ignored. A spool left on the
   scale from the last weighing is not sent to the next scanned tag. Set
   **Send the weight** to **Only with the Send button** to send by hand from
-  the Scan tab, which also has **Tare**.
-- The scale takes one Bluetooth connection: close the Renpho app (and
-  SpoolKid) while LaneTag holds it. The scale switches itself off when idle;
-  LaneTag reconnects when it is switched on again.
+  the Scan tab.
+- **AiLink zero:** these scales send the weight XORed with a value of their
+  own, which is what they send with an empty pan. LaneTag learns it when the
+  empty pan rests for 4 seconds (the scale never calls an empty pan
+  settled), and keeps it for that scale. **Pan is empty** on the Scan tab
+  sets it at once.
+- The scale takes one Bluetooth connection: close its own app (and SpoolKid)
+  while LaneTag holds it. Scales switch themselves off when idle; LaneTag
+  reconnects when the scale is switched on again.
 
-The scale protocol comes from
+Frame formats: SpoolKid's captures (Etekcity, CA, AiLink) and
 [ha-renpho-food-scale](https://github.com/lapelotanodobla/ha-renpho-food-scale)
-(PROTOCOL.md). This build has not run on hardware yet.
+(Renpho). `tools/scale/test_scale_frames.cpp` checks the decoders on a PC
+against those frames. This build has not run on hardware yet.
 
 ### The display
 

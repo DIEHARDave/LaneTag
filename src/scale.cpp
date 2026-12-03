@@ -4,23 +4,25 @@
 
 #include <NimBLEDevice.h>
 
+#include <algorithm>
+
 #include "app.h"
+#include "scale_frames.h"
 #include "spoolman.h"
 
 namespace scale {
 
 namespace {
 
-// Renpho ES-SNG01: 55 AA cmd len(u16 BE) payload sum8.
-const NimBLEUUID SERVICE((uint16_t)0x1A10);
-const NimBLEUUID COMMANDS((uint16_t)0x1A11);
-const NimBLEUUID DATA((uint16_t)0x1A12);
-// Renpho's Bluetooth company id, in the scale's advertisement.
+// Renpho ES-SNG01: commands (tare) on 1A11 of service 1A10.
+const NimBLEUUID RENPHO_SERVICE((uint16_t)0x1A10);
+const NimBLEUUID RENPHO_COMMANDS((uint16_t)0x1A11);
+const uint8_t RENPHO_TARE[] = {0x55, 0xAA, 0x97, 0x00, 0x01, 0x01, 0x98};
+constexpr uint8_t RENPHO_POWER_OFF = 0x1B;
+// Renpho's Bluetooth company id, in its scales' advertisements.
 constexpr uint16_t RENPHO_COMPANY = 0x1A10;
-constexpr uint8_t SETTLED_WEIGHT = 0x10;
-constexpr uint8_t LIVE_WEIGHT = 0x14;
-constexpr uint8_t POWER_OFF = 0x1B;
-const uint8_t TARE[] = {0x55, 0xAA, 0x97, 0x00, 0x01, 0x01, 0x98};
+// TI's firmware update service (Renpho): never touched.
+const NimBLEUUID TI_OAD("f000ffc0-0451-4000-b000-000000000000");
 
 // A weight is sent on its own for this long after a scan.
 constexpr uint32_t SEND_WINDOW = 2 * 60 * 1000;
@@ -31,34 +33,80 @@ constexpr int MIN_SPOOL = 50;
 constexpr int MIN_CHANGE = 2;
 constexpr uint32_t CONNECT_TIMEOUT = 5000;
 constexpr uint32_t RETRY_PAUSE = 1000;
+// A search scan runs this long, then starts again (fresh signal strengths).
+constexpr uint32_t SCAN_TIME = 30000;
 
-// Disabled: not set up (Bluetooth never started). Waiting: a pause before
-// looking again.
+// AiLink zero: the scale goes quiet when nothing changes. Quiet after a frame
+// it did not call settled is an empty pan (it never calls an empty pan
+// settled), so that value is the mask; a resting drift of up to DRIFT grams
+// moves it. A link that dropped within FOLLOW_UP of the last frame may have
+// lost the frame that followed, so that rest does not count.
+constexpr uint32_t RESTING = 4000;
+constexpr uint32_t FOLLOW_UP = 1500;
+constexpr int DRIFT = 60;
+
+// Scales seen while searching, for the page to pick from.
+constexpr size_t NEARBY = 6;
+constexpr uint32_t NEARBY_AGE = 60000;
+enum Why : uint8_t {
+    WhyNone = 0,
+    WhyWeighing,        // advertises a weighing service (181D, 181B, FFB0)
+    WhyAiLink,          // the AiLink module's services
+    WhyRenpho,          // Renpho's company id
+    WhyName,            // its name looks like a scale's
+    WhySerial,          // a serial-bridge service cheap scales use (maybe)
+};
+const char *whyText(uint8_t why) {
+    switch (why) {
+    case WhyWeighing: return "advertises a weighing service";
+    case WhyAiLink: return "looks like an AiLink scale";
+    case WhyRenpho: return "a Renpho device";
+    case WhyName: return "its name looks like a scale";
+    case WhySerial: return "maybe: a serial service cheap scales use";
+    default: return "";
+    }
+}
+
 enum class State { Disabled, Waiting, Searching, Connecting, Connected };
 
-// Written by NimBLE's task, read by loop().
+// Written by NimBLE's task, read by loop() and the web page.
 portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 struct Pan {
     bool known = false;
-    int32_t grams = 0;
-    bool settled = false;
+    ScaleFrame frame;
     uint32_t at = 0;
-    // Counts live frames: a weight that moved since a send is a new one.
+    // Counts frames that were not settled: a weight that moved since a send
+    // is a new one.
     uint32_t moves = 0;
 };
 Pan pan;
+struct Seen {
+    char name[32];
+    char address[18];
+    int8_t rssi;
+    uint8_t why;
+    uint32_t at;
+};
+Seen nearby[NEARBY];
 volatile bool found = false;
 volatile bool linkUp = false;       // onConnect, before discovery
 volatile bool linkDown = false;     // onDisconnect / onConnectFail
 NimBLEAddress foundAddress;
-String foundName;
+char foundName[32];
+// What the settings ask for, lower case: a name's start, or an address.
+char wanted[48];
 
 State state = State::Disabled;
 NimBLEClient *client = nullptr;
-NimBLERemoteCharacteristic *commands = nullptr;
-String device;
+NimBLERemoteCharacteristic *renphoCommands = nullptr;
+String device, address;
 uint32_t stateAt = 0;
 String lastError;
+ScaleFamily family = ScaleFamily::None;
+// AiLink: the time of the frame held when the link dropped too soon after
+// it (0: none). That frame may not be what the scale shows.
+uint32_t cutOffFrame = 0;
+bool isCutOff(const Pan &p) { return cutOffFrame && p.at == cutOffFrame; }
 
 struct Sent {
     uint32_t scan = 0;
@@ -82,32 +130,92 @@ Pan snapshot() {
 void clearPan() {
     portENTER_CRITICAL(&mux);
     pan.known = false;
-    pan.settled = false;
     portEXIT_CRITICAL(&mux);
 }
 
-bool nameMatches(const std::string &name) {
-    String want = app.config.scale.name, have = name.c_str();
-    want.toLowerCase();
-    have.toLowerCase();
-    return want.length() && have.startsWith(want);
+// The grams on the pan, if the scale's zero is known.
+bool grams(const Pan &p, int32_t &out) {
+    if (!p.known) return false;
+    if (!p.frame.masked) {
+        out = p.frame.value;
+        return true;
+    }
+    if (app.config.scale.zero < 0 || app.config.scale.zeroDevice != address) return false;
+    out = p.frame.value ^ app.config.scale.zero;
+    return true;
+}
+
+void lower(char *text) {
+    for (; *text; text++) *text = tolower((unsigned char)*text);
+}
+
+uint8_t rank(const NimBLEAdvertisedDevice *dev, const std::string &name, bool renpho) {
+    int aiLink = 0;
+    bool serial = false, weighing = false;
+    for (int i = 0; i < dev->getServiceUUIDCount(); i++) {
+        NimBLEUUID u = dev->getServiceUUID(i);
+        for (uint16_t w : {0x181D, 0x181B, 0xFFB0})
+            if (u == NimBLEUUID(w)) weighing = true;
+        for (uint16_t a : {0xFFE0, 0xFEE0, 0xF0A0})
+            if (u == NimBLEUUID(a)) aiLink++;
+        for (uint16_t s : {0xFFE0, 0xFFF0, 0xFEE0, 0xAE00})
+            if (u == NimBLEUUID(s)) serial = true;
+    }
+    if (weighing) return WhyWeighing;
+    if (aiLink >= 2) return WhyAiLink;
+    if (renpho) return WhyRenpho;
+    char low[32];
+    strlcpy(low, name.c_str(), sizeof(low));
+    lower(low);
+    for (const char *word : {"scale", "weight", "waage", "balance", "ailink", "etekcity", "chipsea", "renpho",
+                             "eufy", "kitchen", "es-sng", "esn"})
+        if (strstr(low, word)) return WhyName;
+    return serial ? WhySerial : WhyNone;
+}
+
+void remember(const NimBLEAdvertisedDevice *dev, const std::string &name, uint8_t why) {
+    std::string addr = dev->getAddress().toString();
+    uint32_t now = millis();
+    portENTER_CRITICAL(&mux);
+    Seen *slot = nullptr;
+    for (Seen &s : nearby)
+        if (!strcmp(s.address, addr.c_str())) slot = &s;
+    if (!slot) {
+        // A free entry, else the oldest.
+        slot = &nearby[0];
+        for (Seen &s : nearby)
+            if (!s.address[0] || s.at < slot->at) slot = &s;
+    }
+    strlcpy(slot->name, name.c_str(), sizeof(slot->name));
+    strlcpy(slot->address, addr.c_str(), sizeof(slot->address));
+    slot->rssi = dev->getRSSI();
+    slot->why = why;
+    slot->at = now;
+    portEXIT_CRITICAL(&mux);
 }
 
 class ScanCallbacks : public NimBLEScanCallbacks {
     void onResult(const NimBLEAdvertisedDevice *dev) override {
-        if (found) return;
         std::string name = dev->getName();
         std::string maker = dev->getManufacturerData();
         bool renpho = maker.size() >= 2 && (uint8_t)maker[0] == (RENPHO_COMPANY & 0xFF) &&
                       (uint8_t)maker[1] == (RENPHO_COMPANY >> 8);
-        // Named as set, or an unnamed Renpho scale while the default is set.
-        if (!nameMatches(name) && !(renpho && name.empty() && app.config.scale.name == "ES-SNG01")) return;
+        uint8_t why = rank(dev, name, renpho);
+        if (why) remember(dev, name, why);
+        if (found) return;
+        char low[32], addr[18];
+        strlcpy(low, name.c_str(), sizeof(low));
+        lower(low);
+        strlcpy(addr, dev->getAddress().toString().c_str(), sizeof(addr));
+        lower(addr);
+        bool match = wanted[0] && ((low[0] && !strncmp(low, wanted, strlen(wanted))) || !strcmp(addr, wanted));
+        // An unnamed Renpho scale while the default is set.
+        if (!match && !(renpho && !low[0] && !strcmp(wanted, "es-sng01"))) return;
         foundAddress = dev->getAddress();
-        foundName = name.empty() ? "Renpho scale" : name.c_str();
+        strlcpy(foundName, name.empty() ? addr : name.c_str(), sizeof(foundName));
         found = true;
         NimBLEDevice::getScan()->stop();
     }
-    void onScanEnd(const NimBLEScanResults &, int) override {}
 } scanCallbacks;
 
 class ClientCallbacks : public NimBLEClientCallbacks {
@@ -123,17 +231,15 @@ class ClientCallbacks : public NimBLEClientCallbacks {
 } clientCallbacks;
 
 void onData(NimBLERemoteCharacteristic *, uint8_t *data, size_t length, bool) {
-    int32_t grams;
-    bool settled;
-    if (decodeWeight(data, length, grams, settled)) {
+    ScaleFrame frame;
+    if (decodeScaleFrame(data, length, frame)) {
         portENTER_CRITICAL(&mux);
-        if (!settled) pan.moves++;
+        if (!frame.settled) pan.moves++;
         pan.known = true;
-        pan.grams = grams;
-        pan.settled = settled;
+        pan.frame = frame;
         pan.at = millis();
         portEXIT_CRITICAL(&mux);
-    } else if (length >= 3 && data[2] == POWER_OFF) {
+    } else if (length >= 3 && data[0] == 0x55 && data[2] == RENPHO_POWER_OFF) {
         clearPan();
     }
 }
@@ -146,29 +252,45 @@ void setState(State next) {
 void startSearch() {
     found = false;
     linkUp = linkDown = false;
-    commands = nullptr;
-    device = "";
-    clearPan();
-    NimBLEScan *scan = NimBLEDevice::getScan();
-    // 0: until stopped (the scale is found, or switched on later).
-    scan->start(0, false, true);
+    renphoCommands = nullptr;
+    NimBLEDevice::getScan()->start(SCAN_TIME, false, true);
     setState(State::Searching);
 }
 
-// After the link is up: find the scale's data and listen to it.
+// After the link is up: listen to everything the scale notifies (each
+// family uses its own characteristic) and find Renpho's command input.
 bool subscribe() {
-    NimBLERemoteService *service = client->getService(SERVICE);
-    if (!service) {
-        lastError = foundName + " has no 1A10 service; LaneTag reads Renpho ES-SNG01 scales";
-        return false;
+    int listening = 0;
+    const std::vector<NimBLERemoteService *> &services = client->getServices(true);
+    for (NimBLERemoteService *service : services) {
+        if (service->getUUID() == TI_OAD) continue;
+        const std::vector<NimBLERemoteCharacteristic *> &chars = service->getCharacteristics(true);
+        for (NimBLERemoteCharacteristic *c : chars) {
+            if (!c->canNotify() && !c->canIndicate()) continue;
+            if (c->subscribe(c->canNotify(), onData)) listening++;
+        }
+        if (service->getUUID() == RENPHO_SERVICE) renphoCommands = service->getCharacteristic(RENPHO_COMMANDS);
     }
-    NimBLERemoteCharacteristic *data = service->getCharacteristic(DATA);
-    if (!data || !data->canNotify() || !data->subscribe(true, onData)) {
-        lastError = "could not listen to the scale's weight";
-        return false;
+    if (!listening) lastError = device + " sends nothing to listen to; it is not a scale LaneTag reads";
+    return listening > 0;
+}
+
+// AiLink: learn the zero from the pan resting.
+void learnZero() {
+    Pan now = snapshot();
+    if (!now.known || !now.frame.masked || now.frame.settled || isCutOff(now)) return;
+    if (millis() - now.at < RESTING) return;
+    ScaleConfig &cfg = app.config.scale;
+    int mask = now.frame.value;
+    bool known = cfg.zero >= 0 && cfg.zeroDevice == address;
+    if (known) {
+        int drift = mask ^ cfg.zero;
+        if (drift <= 0 || drift > DRIFT) return;
     }
-    commands = service->getCharacteristic(COMMANDS);
-    return true;
+    cfg.zero = mask;
+    cfg.zeroDevice = address;
+    saveConfig(app.config);
+    log_i("scale: zero of %s learned", device.c_str());
 }
 
 // The Spoolman server weights go to: the active Spoolman entry, else the
@@ -205,9 +327,9 @@ int lastSpool(const String &base, const String &apiKey, String &error) {
     return id;
 }
 
-String sendGrams(int grams, uint32_t moves) {
+String sendGrams(int weight, uint32_t moves) {
     sent.scan = app.last.id;
-    sent.grams = grams;
+    sent.grams = weight;
     sent.moves = moves;
     sent.ok = false;
     String base, apiKey, error;
@@ -216,11 +338,11 @@ String sendGrams(int grams, uint32_t moves) {
     } else {
         int spool = lastSpool(base, apiKey, error);
         if (spool) {
-            Measured m = measureSpool(base, apiKey, spool, grams);
+            Measured m = measureSpool(base, apiKey, spool, weight);
             if (m.ok) {
                 sent.ok = true;
-                sent.message = "Weighed " + String(grams) + " g: " + String((int)lroundf(m.remaining)) + " g left of " +
-                               m.title + " (#" + String(spool) + ")";
+                sent.message = "Weighed " + String(weight) + " g: " + String((int)lroundf(m.remaining)) +
+                               " g left of " + m.title + " (#" + String(spool) + ")";
             } else {
                 error = m.error;
             }
@@ -236,36 +358,27 @@ String sendGrams(int grams, uint32_t moves) {
 }
 
 void autoSend() {
-    if (!app.config.scale.autoSend || state != State::Connected) return;
+    if (!app.config.scale.autoSend) return;
     const ScanRecord &last = app.last;
     if (!last.id || last.tag.incomplete || millis() - last.at > SEND_WINDOW) return;
     Pan now = snapshot();
-    if (!now.known || !now.settled || now.grams < MIN_SPOOL) return;
-    if (sent.scan == last.id && abs(sent.grams - now.grams) < MIN_CHANGE) return;
+    int32_t weight;
+    if (!now.frame.settled || !grams(now, weight) || weight < MIN_SPOOL) return;
+    if (sent.scan == last.id && abs(sent.grams - weight) < MIN_CHANGE) return;
     // A spool still on the pan from the last send is not the newly scanned one.
     if (sent.scan && sent.scan != last.id && sent.moves == now.moves) return;
-    sendGrams(now.grams, now.moves);
+    sendGrams(weight, now.moves);
 }
 
 }  // namespace
 
-bool decodeWeight(const uint8_t *data, size_t length, int32_t &grams, bool &settled) {
-    if (length != 10 || data[0] != 0x55 || data[1] != 0xAA) return false;
-    if (data[2] != SETTLED_WEIGHT && data[2] != LIVE_WEIGHT) return false;
-    if (data[3] != 0x00 || data[4] != 0x04) return false;
-    uint8_t sum = 0;
-    for (size_t i = 0; i < length - 1; i++) sum += data[i];
-    if (sum != data[length - 1]) return false;
-    grams = (int32_t)((uint32_t)data[5] << 24 | (uint32_t)data[6] << 16 | (uint32_t)data[7] << 8 | data[8]);
-    settled = data[2] == SETTLED_WEIGHT;
-    return true;
-}
-
 void begin() {
     if (!app.config.scale.enabled) return;
+    strlcpy(wanted, app.config.scale.name.c_str(), sizeof(wanted));
+    lower(wanted);
     NimBLEDevice::init("");
     NimBLEScan *scan = NimBLEDevice::getScan();
-    scan->setScanCallbacks(&scanCallbacks, false);
+    scan->setScanCallbacks(&scanCallbacks, true);
     scan->setActiveScan(true);
     // A light duty cycle: Wi-Fi shares the radio.
     scan->setInterval(160);
@@ -283,10 +396,13 @@ void loop() {
     if (linkDown) {
         linkDown = false;
         if (state == State::Connected || state == State::Connecting) {
+            Pan now = snapshot();
+            cutOffFrame = now.known && millis() - now.at < FOLLOW_UP ? now.at : 0;
             log_i("scale: %s gone", device.c_str());
             setState(State::Waiting);
         }
     }
+    if (family == ScaleFamily::AiLink) learnZero();
     switch (state) {
     case State::Disabled:
         return;
@@ -295,7 +411,14 @@ void loop() {
         return;
     case State::Searching:
         if (found) {
+            String next = foundAddress.toString().c_str();
+            // Another scale: nothing of the last one's pan is true for it.
+            if (next != address) {
+                clearPan();
+                family = ScaleFamily::None;
+            }
             device = foundName;
+            address = next;
             lastError = "";
             log_i("scale: found %s, connecting", device.c_str());
             if (client->connect(foundAddress, true, true)) {
@@ -325,25 +448,40 @@ void loop() {
             setState(State::Waiting);
         }
         return;
-    case State::Connected:
+    case State::Connected: {
+        Pan now = snapshot();
+        if (now.known) family = now.frame.family;
         autoSend();
         return;
+    }
     }
 }
 
 String send() {
-    if (state != State::Connected) return "the scale is not connected";
     if (!app.last.id) return "scan a spool's tag first";
     Pan now = snapshot();
+    int32_t weight;
     if (!now.known) return "no weight from the scale yet";
-    if (!now.settled) return "the weight has not settled yet";
-    if (now.grams <= 0) return "nothing on the scale";
-    return sendGrams(now.grams, now.moves);
+    if (!grams(now, weight)) return "the scale's zero is not known yet: empty the pan and press Pan is empty";
+    if (!now.frame.settled) return "the weight has not settled yet";
+    if (weight <= 0) return "nothing on the scale";
+    return sendGrams(weight, now.moves);
 }
 
 String tare() {
     if (state != State::Connected) return "the scale is not connected";
-    if (!commands || !commands->writeValue(TARE, sizeof(TARE), true)) return "the scale did not take the tare";
+    if (family == ScaleFamily::AiLink) {
+        // The scale cannot be told; LaneTag takes what it shows as zero.
+        Pan now = snapshot();
+        if (!now.known || now.frame.settled || isCutOff(now) || millis() - now.at < FOLLOW_UP)
+            return "wait until the empty pan has rested for a moment";
+        app.config.scale.zero = now.frame.value;
+        app.config.scale.zeroDevice = address;
+        saveConfig(app.config);
+        return "";
+    }
+    if (!renphoCommands) return "use the scale's own Tare button";
+    if (!renphoCommands->writeValue(RENPHO_TARE, sizeof(RENPHO_TARE), true)) return "the scale did not take the tare";
     return "";
 }
 
@@ -355,11 +493,20 @@ void toJson(JsonObject out) {
                                                 : "searching";
     out["name"] = app.config.scale.name;
     if (device.length()) out["device"] = device;
+    if (address.length()) out["address"] = address;
+    if (family != ScaleFamily::None) out["family"] = scaleFamilyName(family);
     if (lastError.length()) out["error"] = lastError;
+    // Tare: Renpho's command, or (AiLink) the empty pan taken as zero.
+    out["can_tare"] = state == State::Connected && (renphoCommands || family == ScaleFamily::AiLink);
     Pan now = snapshot();
+    int32_t weight;
     if (state == State::Connected && now.known) {
-        out["grams"] = now.grams;
-        out["settled"] = now.settled;
+        if (grams(now, weight)) {
+            out["grams"] = weight;
+            out["settled"] = now.frame.settled;
+        } else {
+            out["needs_zero"] = true;
+        }
     }
     if (sent.scan) {
         JsonObject s = out["sent"].to<JsonObject>();
@@ -367,6 +514,26 @@ void toJson(JsonObject out) {
         s["grams"] = sent.grams;
         s["ok"] = sent.ok;
         s["message"] = sent.message;
+    }
+    if (state == State::Connected) return;
+    Seen copy[NEARBY];
+    portENTER_CRITICAL(&mux);
+    memcpy(copy, nearby, sizeof(copy));
+    portEXIT_CRITICAL(&mux);
+    // Likely scales first, then the strongest signal.
+    std::sort(copy, copy + NEARBY, [](const Seen &a, const Seen &b) {
+        bool likelyA = a.why && a.why != WhySerial, likelyB = b.why && b.why != WhySerial;
+        return likelyA != likelyB ? likelyA : a.rssi > b.rssi;
+    });
+    JsonArray list = out["nearby"].to<JsonArray>();
+    uint32_t nowMs = millis();
+    for (const Seen &s : copy) {
+        if (!s.address[0] || nowMs - s.at > NEARBY_AGE) continue;
+        JsonObject o = list.add<JsonObject>();
+        o["name"] = s.name;
+        o["address"] = s.address;
+        o["rssi"] = s.rssi;
+        o["why"] = whyText(s.why);
     }
 }
 

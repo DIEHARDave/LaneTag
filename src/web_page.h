@@ -106,6 +106,7 @@ input,select{width:100%;padding:8px 10px;border:1px solid var(--line);border-rad
     <h2>Scale</h2>
     <div class="title" id="scaleWeight">&ndash;</div>
     <div class="muted" id="scaleState"></div>
+    <div id="scaleNearby"></div>
     <div class="msg hidden" id="scaleMsg"></div>
     <div class="actions">
       <button class="btn primary" id="scaleSend">Send weight to Spoolman</button>
@@ -201,7 +202,7 @@ input,select{width:100%;padding:8px 10px;border:1px solid var(--line);border-rad
       <div><label for="scaleName">Bluetooth name</label><input id="scaleName" placeholder="ES-SNG01"></div>
       <div><label for="scaleAuto">Send the weight</label><select id="scaleAuto"><option value="1">On its own after a scan</option><option value="0">Only with the Send button</option></select></div>
     </div>
-    <div class="hint">Renpho smart nutrition scale (ES-SNG01). Scan a spool's tag and put the spool on the scale, in either order: once the weight settles, it goes to Spoolman, which takes off the empty spool's weight (set on the spool or its filament in Spoolman) and keeps what is left. A weight is sent up to 2 minutes after a scan, and again when it changes. The spool is the one the printer or Spoolman found for the tag. The weight goes to the Spoolman entry when it is the active target, else to the address above. The scale takes one Bluetooth connection: close the Renpho app and SpoolKid.</div>
+    <div class="hint">Scales read: Renpho ES-SNG01, Etekcity nutrition scales, "CA" scales (Futula Kitchen Scale, AccuWeight CK780BLE) and AiLink/Elink scales (many rebadged kitchen scales), the families SpoolKid reads. Set the scale's Bluetooth name (or its address); while LaneTag looks for it, the Scan tab lists the scales it hears nearby to pick from. AiLink scales hide their weight until LaneTag knows their zero: it learns it when the empty pan rests, or press Pan is empty. Scan a spool's tag and put the spool on the scale, in either order: once the weight settles, it goes to Spoolman, which takes off the empty spool's weight (set on the spool or its filament in Spoolman) and keeps what is left. A weight is sent up to 2 minutes after a scan, and again when it changes. The spool is the one the printer or Spoolman found for the tag. The weight goes to the Spoolman entry when it is the active target, else to the address above. The scale takes one Bluetooth connection: close the Renpho app and SpoolKid.</div>
     <div class="actions"><button class="btn primary" id="saveScale">Save</button></div>
     <div class="msg" id="scaleSetMsg"></div>
   </div>
@@ -299,7 +300,7 @@ function renderHeader() {
   ap.classList.toggle("hidden", !status.ap);
   if (status.ap) ap.textContent = `Setup mode: this device is the "${status.ap_name}" Wi-Fi network (password lanetag1). Enter your Wi-Fi network under Settings.` +
     (status.wifi_error ? ` Could not join ${status.ssid}: ${status.wifi_error}.` : "");
-  $("version").textContent = `Version ${status.version} · ${status.board} build`;
+  $("version").textContent = `${status.product || "LaneTag Station Wi-Fi"} ${status.version} · ${status.board} build`;
   $("fwBoard").textContent = status.board;
 }
 
@@ -497,12 +498,31 @@ function renderScale() {
   $("scaleCard").classList.toggle("hidden", !sc || !sc.enabled);
   if (!sc || !sc.enabled) return;
   const on = sc.state === "connected", has = on && sc.grams !== undefined, name = sc.device || sc.name;
+  const fam = sc.family ? " (" + sc.family + ")" : "";
   $("scaleWeight").textContent = has ? sc.grams + " g" : "–";
-  $("scaleState").textContent = on ? name + (has ? (sc.settled ? ", settled" : ", settling...") : ", waiting for a weight")
+  $("scaleState").textContent = on ? name + fam + (has ? (sc.settled ? ", settled" : ", settling...")
+      : sc.needs_zero ? ": zero not known yet; empty the pan and wait, or press Pan is empty" : ", waiting for a weight")
     : sc.state === "connecting" ? "Connecting to " + name + "..."
     : "Looking for " + name + "; switch it on" + (sc.error ? " (" + sc.error + ")" : "");
+  const near = (!on && sc.nearby) || [];
+  // Signal strengths left out of the comparison: redrawn only when the list changes.
+  const nearKey = near.map(n => n.address + n.why).join();
+  if ($("scaleNearby").dataset.key === nearKey) return finishScale(sc, has);
+  $("scaleNearby").dataset.key = nearKey;
+  $("scaleNearby").innerHTML = near.length ? `<div class="hint">Scales heard nearby:</div>` + near.map(n =>
+    `<div class="voice-row"><b>${esc(n.name || n.address)}</b> <span class="muted">${esc(n.why)}</span> ` +
+    `<button class="btn" data-scale="${esc(n.name || n.address)}">Use this scale</button></div>`).join("") : "";
+  $("scaleNearby").querySelectorAll("[data-scale]").forEach(b => b.onclick = async () => {
+    const r = await api("/api/config", {scale: {name: b.dataset.scale}});
+    setStatus($("scaleMsg"), r.ok ? "Using " + b.dataset.scale + (r.restart ? "; restarting" : "") : r.error, r.ok);
+    if (r.ok) $("scaleName").value = b.dataset.scale;
+  });
+  finishScale(sc, has);
+}
+function finishScale(sc, has) {
   $("scaleSend").disabled = !has || !sc.settled || sc.grams <= 0 || !status.scan;
-  $("scaleTare").disabled = !on;
+  $("scaleTare").textContent = sc.family === "AiLink" ? "Pan is empty" : "Tare";
+  $("scaleTare").disabled = !sc.can_tare;
 }
 async function scaleAction(body) {
   const r = await api("/api/scale", body);

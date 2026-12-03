@@ -378,7 +378,7 @@ void setup() {
     Serial.begin(115200);
     delay(200);
     // 1 power-on, 3 software restart, 4 crash, 5-7 watchdog, 9 brownout.
-    log_i("LaneTag Station Wi-Fi %s, reset reason %d", FIRMWARE_VERSION, (int)esp_reset_reason());
+    log_i(PRODUCT_NAME " %s, reset reason %d", FIRMWARE_VERSION, (int)esp_reset_reason());
     loadConfig(app.config);
     app.feedback.begin(app.config.led, app.config.buzzerPin);
     sleepBegin();

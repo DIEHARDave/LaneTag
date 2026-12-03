@@ -130,11 +130,15 @@ struct PrinterConfig {
 // scanned spool and sends the weight to Spoolman.
 struct ScaleConfig {
     bool enabled = false;
-    // The scale's Bluetooth name, or the start of it.
+    // The scale's Bluetooth name (or the start of it), or its address.
     String name = "ES-SNG01";
     // Send the first settled weight after a scan (and later changes) without
     // pressing Send.
     bool autoSend = true;
+    // AiLink scales mask their weight: the mask learned for the scale at
+    // zeroDevice (its address), -1 while not known.
+    String zeroDevice;
+    int zero = -1;
 };
 
 struct Config {

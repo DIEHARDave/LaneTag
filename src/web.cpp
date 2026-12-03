@@ -87,6 +87,7 @@ void handleStatus() {
     doc["device"] = app.config.hostname;
     doc["version"] = FIRMWARE_VERSION;
     doc["board"] = FIRMWARE_BOARD;
+    doc["product"] = PRODUCT_NAME;
     doc["ap"] = app.apMode;
     if (app.apMode) doc["ap_name"] = app.apName;
     if (app.wifiError.length()) doc["wifi_error"] = app.wifiError;

@@ -11,3 +11,9 @@
 #ifndef FIRMWARE_BOARD
 #define FIRMWARE_BOARD "unknown"
 #endif
+// The scale builds are the LaneTag Station Scale.
+#ifdef HAS_SCALE
+#define PRODUCT_NAME "LaneTag Station Scale"
+#else
+#define PRODUCT_NAME "LaneTag Station Wi-Fi"
+#endif
