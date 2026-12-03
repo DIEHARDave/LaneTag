@@ -322,6 +322,11 @@ void configToJson(const Config &config, JsonObject out, bool secrets) {
     scale["enabled"] = config.scale.enabled;
     scale["name"] = config.scale.name;
     scale["auto_send"] = config.scale.autoSend;
+    scale["source"] = config.scale.source == ScaleSource::Hx711 ? "hx711" : "bluetooth";
+    scale["hx_dout"] = config.scale.hxDout;
+    scale["hx_sck"] = config.scale.hxSck;
+    scale["hx_offset"] = config.scale.hxOffset;
+    scale["hx_factor"] = config.scale.hxFactor;
     if (config.scale.zero >= 0) {
         scale["zero_device"] = config.scale.zeroDevice;
         scale["zero"] = config.scale.zero;
@@ -472,7 +477,19 @@ String configFromJson(Config &config, JsonObjectConst in, bool &restart) {
             next.scale.name = scale["name"].as<const char *>();
             next.scale.name.trim();
         }
-        if (!next.scale.name.length()) return "the scale needs its Bluetooth name";
+        if (scale["source"].is<const char *>())
+            next.scale.source = String(scale["source"].as<const char *>()) == "hx711" ? ScaleSource::Hx711
+                                                                                     : ScaleSource::Bluetooth;
+        next.scale.hxDout = pin(scale["hx_dout"], next.scale.hxDout);
+        next.scale.hxSck = pin(scale["hx_sck"], next.scale.hxSck);
+        if (!scale["hx_offset"].isNull()) next.scale.hxOffset = scale["hx_offset"].as<int32_t>();
+        if (!scale["hx_factor"].isNull()) next.scale.hxFactor = scale["hx_factor"].as<float>();
+        if (next.scale.enabled && next.scale.source == ScaleSource::Hx711) {
+            if (next.scale.hxDout < 0 || next.scale.hxSck < 0) return "the HX711 needs its DOUT and SCK pins";
+            if (next.scale.hxDout == next.scale.hxSck) return "the HX711's DOUT and SCK must be different pins";
+        }
+        if (next.scale.source == ScaleSource::Bluetooth && !next.scale.name.length())
+            return "the scale needs its Bluetooth name";
         if (!scale["auto_send"].isNull()) next.scale.autoSend = scale["auto_send"].as<bool>();
         if (scale["zero_device"].is<const char *>()) next.scale.zeroDevice = scale["zero_device"].as<const char *>();
         if (!scale["zero"].isNull()) next.scale.zero = constrain(scale["zero"].as<int>(), -1, 0xFFFF);
@@ -572,6 +589,8 @@ String configFromJson(Config &config, JsonObjectConst in, bool &restart) {
 
     restart = next.wifiSsid != config.wifiSsid || next.wifiPass != config.wifiPass ||
               next.scale.enabled != config.scale.enabled || next.scale.name != config.scale.name ||
+              next.scale.source != config.scale.source || next.scale.hxDout != config.scale.hxDout ||
+              next.scale.hxSck != config.scale.hxSck ||
               next.hostname != config.hostname || next.reader.chip != config.reader.chip ||
               next.reader.bus != config.reader.bus ||
               next.reader.sda != config.reader.sda || next.reader.scl != config.reader.scl ||

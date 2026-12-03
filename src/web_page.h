@@ -112,6 +112,10 @@ input,select{width:100%;padding:8px 10px;border:1px solid var(--line);border-rad
       <button class="btn primary" id="scaleSend">Send weight to Spoolman</button>
       <button class="btn" id="scaleTare">Tare</button>
     </div>
+    <div class="row hidden" id="scaleCal" style="margin-top:8px;gap:8px;align-items:end">
+      <div><label for="scaleKnown">Known weight on the pan (g)</label><input id="scaleKnown" type="number" min="1" step="0.1" placeholder="e.g. 500"></div>
+      <button class="btn" id="scaleCalibrate">Calibrate</button>
+    </div>
   </div>
 </section>
 
@@ -196,13 +200,16 @@ input,select{width:100%;padding:8px 10px;border:1px solid var(--line);border-rad
     <div class="msg" id="reportMsg"></div>
   </div>
   <div class="card hidden" id="scaleSettings">
-    <h2>Bluetooth scale</h2>
+    <h2>Scale</h2>
     <div class="grid">
       <div><label for="scaleOn">Scale</label><select id="scaleOn"><option value="0">Off</option><option value="1">On</option></select></div>
-      <div><label for="scaleName">Bluetooth name</label><input id="scaleName" placeholder="ES-SNG01"></div>
+      <div><label for="scaleSource">Kind</label><select id="scaleSource"><option value="bluetooth">Bluetooth kitchen scale</option><option value="hx711">Load cell on an HX711</option></select></div>
+      <div class="scale-bt"><label for="scaleName">Bluetooth name</label><input id="scaleName" placeholder="ES-SNG01"></div>
+      <div class="scale-hx hidden"><label for="scaleDout">HX711 DOUT pin</label><input id="scaleDout" type="number" min="0" max="48"></div>
+      <div class="scale-hx hidden"><label for="scaleSck">HX711 SCK pin</label><input id="scaleSck" type="number" min="0" max="48"></div>
       <div><label for="scaleAuto">Send the weight</label><select id="scaleAuto"><option value="1">On its own after a scan</option><option value="0">Only with the Send button</option></select></div>
     </div>
-    <div class="hint">Scales read: Renpho ES-SNG01, Etekcity nutrition scales, "CA" scales (Futula Kitchen Scale, AccuWeight CK780BLE) and AiLink/Elink scales (many rebadged kitchen scales), the families SpoolKid reads. Set the scale's Bluetooth name (or its address); while LaneTag looks for it, the Scan tab lists the scales it hears nearby to pick from. AiLink scales hide their weight until LaneTag knows their zero: it learns it when the empty pan rests, or press Pan is empty. Scan a spool's tag and put the spool on the scale, in either order: once the weight settles, it goes to Spoolman, which takes off the empty spool's weight (set on the spool or its filament in Spoolman) and keeps what is left. A weight is sent up to 2 minutes after a scan, and again when it changes. The spool is the one the printer or Spoolman found for the tag. The weight goes to the Spoolman entry when it is the active target, else to the address above. The scale takes one Bluetooth connection: close the Renpho app and SpoolKid.</div>
+    <div class="hint">Scales read: Renpho ES-SNG01, Etekcity nutrition scales, "CA" scales (Futula Kitchen Scale, AccuWeight CK780BLE) and AiLink/Elink scales (many rebadged kitchen scales), the families SpoolKid reads. Set the scale's Bluetooth name (or its address); while LaneTag looks for it, the Scan tab lists the scales it hears nearby to pick from. AiLink scales hide their weight until LaneTag knows their zero: it learns it when the empty pan rests, or press Pan is empty. A load cell on an HX711 (VCC 3.3 V, GND, DT to DOUT, SCK to SCK): set its pins, then on the Scan tab press Tare with the pan empty, put something of known weight on, enter its grams and press Calibrate (once; both are kept). Scan a spool's tag and put the spool on the scale, in either order: once the weight settles, it goes to Spoolman, which takes off the empty spool's weight (set on the spool or its filament in Spoolman) and keeps what is left. A weight is sent up to 2 minutes after a scan, and again when it changes. The spool is the one the printer or Spoolman found for the tag. The weight goes to the Spoolman entry when it is the active target, else to the address above. The scale takes one Bluetooth connection: close the Renpho app and SpoolKid.</div>
     <div class="actions"><button class="btn primary" id="saveScale">Save</button></div>
     <div class="msg" id="scaleSetMsg"></div>
   </div>
@@ -498,8 +505,18 @@ function renderScale() {
   $("scaleCard").classList.toggle("hidden", !sc || !sc.enabled);
   if (!sc || !sc.enabled) return;
   const on = sc.state === "connected", has = on && sc.grams !== undefined, name = sc.device || sc.name;
-  const fam = sc.family ? " (" + sc.family + ")" : "";
+  const fam = sc.family && sc.family !== name ? " (" + sc.family + ")" : "";
+  const hx = sc.source === "hx711";
+  $("scaleCal").classList.toggle("hidden", !hx);
   $("scaleWeight").textContent = has ? sc.grams + " g" : "–";
+  if (hx) {
+    $("scaleState").textContent = sc.state === "no_answer" ? "No answer from the HX711 (" + sc.pins + "); check its wiring"
+      : sc.state !== "connected" ? "HX711: " + (sc.error || "off")
+      : !sc.calibrated ? "HX711 (" + sc.pins + "): not calibrated yet; Tare with the pan empty, then Calibrate with a known weight"
+      : "HX711" + (has ? (sc.settled ? ", settled" : ", settling...") : "");
+    $("scaleNearby").innerHTML = ""; $("scaleNearby").dataset.key = "";
+    return finishScale(sc, has);
+  }
   $("scaleState").textContent = on ? name + fam + (has ? (sc.settled ? ", settled" : ", settling...")
       : sc.needs_zero ? ": zero not known yet; empty the pan and wait, or press Pan is empty" : ", waiting for a weight")
     : sc.state === "connecting" ? "Connecting to " + name + "..."
@@ -530,10 +547,19 @@ async function scaleAction(body) {
   refresh();
 }
 $("scaleSend").onclick = () => scaleAction({send: true});
+$("scaleCalibrate").onclick = () => scaleAction({calibrate: +$("scaleKnown").value});
+$("scaleSource").onchange = () => showScaleSource();
+function showScaleSource() {
+  const hx = $("scaleSource").value === "hx711";
+  document.querySelectorAll(".scale-bt").forEach(e => e.classList.toggle("hidden", hx));
+  document.querySelectorAll(".scale-hx").forEach(e => e.classList.toggle("hidden", !hx));
+}
 $("scaleTare").onclick = () => scaleAction({tare: true});
 $("saveScale").onclick = async () => {
-  const r = await api("/api/config", {scale: {enabled: $("scaleOn").value === "1",
-    name: $("scaleName").value.trim() || "ES-SNG01", auto_send: $("scaleAuto").value === "1"}});
+  const r = await api("/api/config", {scale: {enabled: $("scaleOn").value === "1", source: $("scaleSource").value,
+    name: $("scaleName").value.trim() || "ES-SNG01", auto_send: $("scaleAuto").value === "1",
+    hx_dout: $("scaleDout").value === "" ? -1 : +$("scaleDout").value,
+    hx_sck: $("scaleSck").value === "" ? -1 : +$("scaleSck").value}});
   setStatus($("scaleSetMsg"), r.ok ? (r.restart ? "Saved; restarting" : "Saved") : r.error, r.ok);
 };
 
@@ -826,6 +852,10 @@ function renderSettings() {
   $("scaleOn").value = sc.enabled ? 1 : 0;
   $("scaleName").value = sc.name || "ES-SNG01";
   $("scaleAuto").value = sc.auto_send === false ? 0 : 1;
+  $("scaleSource").value = sc.source || "bluetooth";
+  $("scaleDout").value = sc.hx_dout >= 0 ? sc.hx_dout : "";
+  $("scaleSck").value = sc.hx_sck >= 0 ? sc.hx_sck : "";
+  showScaleSource();
   showDisplay();
   showBus();
 }

@@ -666,9 +666,12 @@ afterwards.
 
 ### LaneTag Scale: weighing spools (experimental)
 
-The `esp32-c3-scale` build is the **LaneTag Scale**: the same reader,
-plus a Bluetooth kitchen scale that weighs the scanned spool and sends the
-weight to Spoolman. It reads the scale families
+The `esp32-c3-scale` build is the **LaneTag Scale**: the same reader, plus
+a scale that weighs the scanned spool and sends the weight to Spoolman. The
+scale is a Bluetooth kitchen scale or a load cell wired to the board
+through an HX711 (**Settings > Scale > Kind**).
+
+Bluetooth: it reads the scale families
 [SpoolKid](https://github.com/marko-p/SpoolKid) reads:
 
 | Scale | Notes |
@@ -678,7 +681,16 @@ weight to Spoolman. It reads the scale families
 | "CA" scales: Futula Kitchen Scale ("Kitchen Scale3"), AccuWeight CK780BLE | |
 | AiLink / Elink scales (many rebadged kitchen scales) | The weight is masked until LaneTag knows the scale's zero (below) |
 
-Turn it on under **Settings > Bluetooth scale** and set the scale's
+**Load cell on an HX711:** wire the HX711 to 3.3 V, GND and two free GPIO
+pins (DT to DOUT, SCK to SCK; on a C3 with the PN532 on I2C 6/7, for example
+DOUT 3 and SCK 4; avoid the strapping pins 2, 8 and 9). Set **Kind** to
+**Load cell on an HX711** and the two pins. Then, once, on the Scan tab:
+press **Tare** with the pan empty, put something of known weight on, enter
+its grams and press **Calibrate**. Both are kept; press **Tare** again
+whenever the empty pan drifts. A weight counts as settled when one second
+of readings spreads over 3 g or less.
+
+Bluetooth: turn it on under **Settings > Scale** and set the scale's
 Bluetooth name (or the start of it, or its address). While LaneTag looks
 for the scale, the Scan tab lists the scales it hears nearby, with a
 **Use this scale** button. Then scan a spool's tag and put the spool on the
@@ -711,7 +723,8 @@ is left. The result appears as the scan's status:
 Frame formats: SpoolKid's captures (Etekcity, CA, AiLink) and
 [ha-renpho-food-scale](https://github.com/lapelotanodobla/ha-renpho-food-scale)
 (Renpho). `tools/scale/test_scale_frames.cpp` checks the decoders on a PC
-against those frames. This build has not run on hardware yet.
+against those frames. This build has not run on hardware yet (neither a
+Bluetooth scale nor an HX711).
 
 ### The display
 
@@ -929,8 +942,8 @@ progress and the printers found so far),
 `POST /api/restart`, `POST /update` (firmware upload), and `POST /api/ota
 {"url": release file, "sha256": hex}` (install a release from GitHub) with
 `GET /api/ota` (its progress). Scale builds add `POST /api/scale
-{"send": true}` (send the weight on the pan for the last scan) and
-`{"tare": true}`, and a `scale` object in `/api/status`. The protocol between the
+{"send": true}` (send the weight on the pan for the last scan),
+`{"tare": true}` and `{"calibrate": grams}` (HX711), and a `scale` object in `/api/status`. The protocol between the
 reader and LaneTag for Klipper is in that plugin's
 [docs/remote-api.md](https://github.com/DIEHARDave/lanetag-klipper/blob/main/docs/remote-api.md).
 

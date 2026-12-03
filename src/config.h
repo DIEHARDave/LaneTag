@@ -126,10 +126,14 @@ struct PrinterConfig {
     String baseUrl() const;
 };
 
-// A Bluetooth kitchen scale (firmware built with HAS_SCALE): weighs the
-// scanned spool and sends the weight to Spoolman.
+// A scale (firmware built with HAS_SCALE): weighs the scanned spool and
+// sends the weight to Spoolman. A Bluetooth kitchen scale, or a load cell
+// wired to the board through an HX711.
+enum class ScaleSource : uint8_t { Bluetooth = 0, Hx711 = 1 };
+
 struct ScaleConfig {
     bool enabled = false;
+    ScaleSource source = ScaleSource::Bluetooth;
     // The scale's Bluetooth name (or the start of it), or its address.
     String name = "ES-SNG01";
     // Send the first settled weight after a scan (and later changes) without
@@ -139,6 +143,13 @@ struct ScaleConfig {
     // zeroDevice (its address), -1 while not known.
     String zeroDevice;
     int zero = -1;
+    // HX711: its pins, the raw reading of the empty pan, and raw counts per
+    // gram (0: not calibrated yet; negative when the load cell is wired the
+    // other way round).
+    int hxDout = -1;
+    int hxSck = -1;
+    int32_t hxOffset = 0;
+    float hxFactor = 0;
 };
 
 struct Config {

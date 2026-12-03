@@ -27,7 +27,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum class ScaleFamily : uint8_t { None = 0, Renpho, Etekcity, Ca, AiLink };
+// Hx711: not a frame format, a wired load cell (scale.cpp).
+enum class ScaleFamily : uint8_t { None = 0, Renpho, Etekcity, Ca, AiLink, Hx711 };
 
 struct ScaleFrame {
     ScaleFamily family = ScaleFamily::None;

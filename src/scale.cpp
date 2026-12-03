@@ -7,6 +7,7 @@
 #include <algorithm>
 
 #include "app.h"
+#include "hx711.h"
 #include "scale_frames.h"
 #include "spoolman.h"
 
@@ -119,6 +120,59 @@ Sent sent;
 // The spool of the last scan, once looked up.
 uint32_t spoolScan = 0;
 int spoolId = 0;
+
+// HX711 load cell: the last second of raw readings (10 a second).
+Hx711 hx;
+constexpr int HX_WINDOW = 10;
+// The weight shown: the mean of the last few readings.
+constexpr int HX_AVERAGE = 5;
+// A weight is settled when the last second spreads over no more grams than
+// this.
+constexpr float HX_STEADY = 3;
+// Calibrating needs at least this many raw counts between the empty pan and
+// the known weight.
+constexpr float HX_MIN_SPAN = 500;
+int32_t hxRaw[HX_WINDOW];
+int hxCount = 0, hxNext = 0;
+bool hxSettled = false;
+
+bool wired() { return app.config.scale.source == ScaleSource::Hx711; }
+
+// The mean of the last n raw readings.
+float hxMean(int n) {
+    double sum = 0;
+    for (int i = 0; i < n; i++) sum += hxRaw[(hxNext - 1 - i + HX_WINDOW) % HX_WINDOW];
+    return sum / n;
+}
+
+void hxLoop() {
+    int32_t raw;
+    if (!hx.poll(raw)) return;
+    hxRaw[hxNext] = raw;
+    hxNext = (hxNext + 1) % HX_WINDOW;
+    if (hxCount < HX_WINDOW) hxCount++;
+    const ScaleConfig &cfg = app.config.scale;
+    if (cfg.hxFactor == 0 || hxCount < HX_AVERAGE) return;
+    float lo = 1e12, hi = -1e12;
+    for (int i = 0; i < hxCount; i++) {
+        float g = (hxRaw[i] - cfg.hxOffset) / cfg.hxFactor;
+        lo = min(lo, g);
+        hi = max(hi, g);
+    }
+    bool settled = hxCount == HX_WINDOW && hi - lo <= HX_STEADY;
+    int32_t weight = lroundf((hxMean(HX_AVERAGE) - cfg.hxOffset) / cfg.hxFactor);
+    portENTER_CRITICAL(&mux);
+    // Moving counts once per lift or set-down, not per noisy reading.
+    if (hxSettled && !settled) pan.moves++;
+    pan.known = true;
+    pan.frame.family = ScaleFamily::Hx711;
+    pan.frame.value = weight;
+    pan.frame.settled = settled;
+    pan.frame.masked = false;
+    pan.at = millis();
+    portEXIT_CRITICAL(&mux);
+    hxSettled = settled;
+}
 
 Pan snapshot() {
     portENTER_CRITICAL(&mux);
@@ -374,6 +428,13 @@ void autoSend() {
 
 void begin() {
     if (!app.config.scale.enabled) return;
+    if (wired()) {
+        device = "HX711";
+        family = ScaleFamily::Hx711;
+        if (hx.begin(app.config.scale.hxDout, app.config.scale.hxSck)) setState(State::Connected);
+        else lastError = "the HX711 pins are not set";
+        return;
+    }
     strlcpy(wanted, app.config.scale.name.c_str(), sizeof(wanted));
     lower(wanted);
     NimBLEDevice::init("");
@@ -393,6 +454,11 @@ void begin() {
 
 void loop() {
     if (state == State::Disabled) return;
+    if (wired()) {
+        hxLoop();
+        if (hx.alive()) autoSend();
+        return;
+    }
     if (linkDown) {
         linkDown = false;
         if (state == State::Connected || state == State::Connecting) {
@@ -469,6 +535,15 @@ String send() {
 }
 
 String tare() {
+    if (wired()) {
+        if (!hx.alive()) return "no answer from the HX711; check its wiring";
+        if (hxCount < HX_WINDOW) return "wait a second for the readings";
+        app.config.scale.hxOffset = lroundf(hxMean(HX_WINDOW));
+        saveConfig(app.config);
+        hxCount = 0;    // readings start again from the new zero
+        clearPan();
+        return "";
+    }
     if (state != State::Connected) return "the scale is not connected";
     if (family == ScaleFamily::AiLink) {
         // The scale cannot be told; LaneTag takes what it shows as zero.
@@ -485,9 +560,47 @@ String tare() {
     return "";
 }
 
+String calibrate(float grams) {
+    if (!wired()) return "only a wired load cell is calibrated here";
+    if (!hx.alive()) return "no answer from the HX711; check its wiring";
+    if (grams <= 0) return "give the known weight in grams";
+    if (hxCount < HX_WINDOW) return "wait a second for the readings";
+    float span = hxMean(HX_WINDOW) - app.config.scale.hxOffset;
+    if (fabsf(span) < HX_MIN_SPAN) return "the load cell barely moved: tare with the pan empty, then put the known weight on";
+    app.config.scale.hxFactor = span / grams;
+    saveConfig(app.config);
+    hxCount = 0;
+    return "";
+}
+
 void toJson(JsonObject out) {
     out["enabled"] = app.config.scale.enabled;
     if (!app.config.scale.enabled) return;
+    if (wired()) {
+        const ScaleConfig &cfg = app.config.scale;
+        out["source"] = "hx711";
+        out["state"] = state != State::Connected ? "off" : hx.alive() ? "connected" : "no_answer";
+        out["device"] = "HX711";
+        out["family"] = "HX711";
+        out["pins"] = "DOUT " + String(cfg.hxDout) + ", SCK " + String(cfg.hxSck);
+        if (lastError.length()) out["error"] = lastError;
+        out["can_tare"] = hx.alive();
+        out["calibrated"] = cfg.hxFactor != 0;
+        Pan now = snapshot();
+        if (hx.alive() && now.known && cfg.hxFactor != 0) {
+            out["grams"] = now.frame.value;
+            out["settled"] = now.frame.settled;
+        }
+        if (sent.scan) {
+            JsonObject s = out["sent"].to<JsonObject>();
+            s["scan"] = sent.scan;
+            s["grams"] = sent.grams;
+            s["ok"] = sent.ok;
+            s["message"] = sent.message;
+        }
+        return;
+    }
+    out["source"] = "bluetooth";
     out["state"] = state == State::Connected    ? "connected"
                    : state == State::Connecting ? "connecting"
                                                 : "searching";

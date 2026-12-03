@@ -3,7 +3,10 @@
 // Spoolman, which takes the empty spool's weight off and keeps what is
 // left (PUT /spool/{id}/measure).
 //
-// Scales read: the families SpoolKid reads (Renpho ES-SNG01, Etekcity
+// The scale is a Bluetooth kitchen scale or a load cell wired through an
+// HX711 (Settings > Scale).
+//
+// Bluetooth scales read: the families SpoolKid reads (Renpho ES-SNG01, Etekcity
 // nutrition scales, "CA" scales such as Futula and AccuWeight, AiLink/Elink
 // scales); see scale_frames.h. Every notifying characteristic is listened
 // to, and each frame goes to whichever decoder knows it. Firmware built with
@@ -25,6 +28,9 @@ String send();
 // Zero the scale: Renpho's tare command, or for AiLink scales (which cannot
 // be told) the resting empty pan taken as zero. "" or an error.
 String tare();
+// HX711: the load on the pan weighs this many grams (after a tare with the
+// pan empty). "" or an error.
+String calibrate(float grams);
 // For /api/status.
 void toJson(JsonObject out);
 #endif

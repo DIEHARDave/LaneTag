@@ -89,6 +89,7 @@ const char *scaleFamilyName(ScaleFamily family) {
     case ScaleFamily::Etekcity: return "Etekcity";
     case ScaleFamily::Ca: return "CA";
     case ScaleFamily::AiLink: return "AiLink";
+    case ScaleFamily::Hx711: return "HX711";
     default: return "";
     }
 }
