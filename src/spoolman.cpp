@@ -566,6 +566,8 @@ bool listSpools(const String &base, const String &apiKey, JsonDocument &out, Str
         o["title"] = spoolTitle(spool);
         o["color"] = spoolColor(spool);
         o["filament"] = spool["filament"]["id"] | 0;
+        o["material"] = String(spool["filament"]["material"] | "");
+        o["vendor"] = String(spool["filament"]["vendor"]["name"] | "");
         if (!spool["remaining_weight"].isNull()) o["remaining"] = (int)(spool["remaining_weight"] | 0.0f);
         // A copy: a const char * would point into spools, gone on return.
         String location = spool["location"] | "";
@@ -638,6 +640,8 @@ bool listFilaments(const String &base, const String &apiKey, JsonDocument &out, 
         o["id"] = id;
         o["title"] = filamentTitle(filament, "filament " + String(id));
         o["color"] = filamentColor(filament);
+        o["material"] = String(filament["material"] | "");
+        o["vendor"] = String(filament["vendor"]["name"] | "");
     }
     return true;
 }
@@ -669,4 +673,60 @@ int createSpool(const String &base, const String &apiKey, int filamentId, const 
 bool deleteSpool(const String &base, const String &apiKey, int spoolId, String &error) {
     JsonDocument doc;
     return call(base, apiKey, "DELETE", "/spool/" + String(spoolId), "", doc, error);
+}
+
+bool unlinkTag(const String &base, const String &apiKey, const String &tagUid, String &unlinked, String &error) {
+    unlinked = "";
+    String uid = normalizeUid(tagUid);
+    if (!uid.length()) return true;
+    auto note = [&](const String &what) { unlinked += (unlinked.length() ? ", " : "") + what; };
+
+    // Spoolman's own tag links (0.27): spools and filaments. Older versions
+    // ignore "tag" and list everything; the check below covers that.
+    for (const char *kind : {"spool", "filament"}) {
+        JsonDocument filter, list;
+        JsonObject only = filter.add<JsonObject>();
+        only["id"] = true;
+        only["tags"][0]["uid"] = true;
+        String path = String("/") + kind + "?tag=" + uid + (strcmp(kind, "spool") == 0 ? "&allow_archived=true" : "");
+        if (!call(base, apiKey, "GET", path, "", list, error, &filter)) return false;
+        for (JsonVariantConst item : list.as<JsonArrayConst>()) {
+            int id = item["id"] | 0;
+            for (JsonVariantConst t : item["tags"].as<JsonArrayConst>()) {
+                String stored = t["uid"] | "";
+                if (normalizeUid(stored) != uid) continue;
+                JsonDocument reply;
+                if (!call(base, apiKey, "DELETE", String("/") + kind + "/" + String(id) + "/tag/" + urlEncode(stored), "",
+                          reply, error))
+                    return false;
+                note(String(kind) + " #" + String(id));
+            }
+        }
+    }
+
+    // Card UIDs and nfc2klipper's nfc_id, which the printers match on.
+    JsonDocument filter, spools;
+    JsonObject only = filter.add<JsonObject>();
+    only["id"] = true;
+    only["extra"][CARD_UIDS] = true;
+    only["extra"][NFC_ID] = true;
+    if (!call(base, apiKey, "GET", "/spool?allow_archived=true", "", spools, error, &filter)) return false;
+    for (JsonVariantConst s : spools.as<JsonArrayConst>()) {
+        int id = s["id"] | 0;
+        std::vector<String> uids = cardUids(s), kept;
+        for (auto &u : uids)
+            if (u != uid) kept.push_back(u);
+        JsonDocument body, reply;
+        if (kept.size() != uids.size()) {
+            String joined;
+            for (auto &u : kept) joined += (joined.length() ? "," : "") + u;
+            body["extra"][CARD_UIDS] = "\"" + joined + "\"";
+        }
+        if (normalizeUid(extraText(s, NFC_ID)) == uid) body["extra"][NFC_ID] = "\"\"";
+        if (body.isNull()) continue;
+        if (!call(base, apiKey, "PATCH", "/spool/" + String(id), json(body), reply, error)) return false;
+        String what = "spool #" + String(id) + " (Card UIDs)";
+        if (unlinked.indexOf("spool #" + String(id)) < 0) note(what);
+    }
+    return true;
 }

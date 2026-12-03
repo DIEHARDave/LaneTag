@@ -125,9 +125,10 @@ input,select{width:100%;padding:8px 10px;border:1px solid var(--line);border-rad
 <section id="write">
   <div class="card">
     <h2>Write a Spoolman spool to a tag</h2>
-    <div class="hint">Pick a spool, or a filament to add a new spool of it (Spoolman adds the spool once the tag is written), then hold a tag to the reader within a minute. NTAG tags get OpenSpool; ISO 15693 tags (ICODE SLIX2, PN5180 reader only) get OpenPrintTag. Only blank tags and tags that already hold OpenSpool or OpenPrintTag are written: vendor tags (Bambu Lab, Creality, Snapmaker) and locked tags are left alone.</div>
+    <div class="hint">Pick a spool, or a filament to add a new spool of it (Spoolman adds the spool once the tag is written), then hold a tag to the reader within a minute. NTAG tags get OpenSpool; ISO 15693 tags (ICODE SLIX2, PN5180 reader only) get OpenPrintTag. Only blank tags and tags that already hold OpenSpool or OpenPrintTag are written: vendor tags (Bambu Lab, Creality, Snapmaker) and locked tags are left alone. <b>Wipe a tag</b> empties the next tag held up and unlinks it from every spool and filament in Spoolman (vendor and locked tags: only unlinked).</div>
     <div class="status hidden" id="writeStatus"></div>
     <div class="actions">
+      <button class="btn" id="wipeTag">Wipe a tag</button>
       <button class="btn hidden" id="writeCancel">Cancel</button>
     </div>
     <div class="row" style="gap:8px;align-items:end">
@@ -659,13 +660,18 @@ function renderWrite() {
   writeSeen = seen;
   $("writeCancel").classList.toggle("hidden", !w || w.state !== "waiting");
   if (!w) return;
-  const head = (w.spool ? `#${w.spool} ${w.title}` : `New spool of ${w.title}`) + ": ";
+  const head = w.mode === "wipe" ? "Wipe: " : (w.spool ? `#${w.spool} ${w.title}` : `New spool of ${w.title}`) + ": ";
   if (w.state === "waiting") setStatus($("writeStatus"), head + w.message + ` (${w.left} s left)`);
   else setStatus($("writeStatus"), w.state === "done" ? w.message : head + w.message, w.state === "done");
 }
 $("spoolFilter").oninput = renderSpools;
 $("writeList").onchange = () => { if ($("writeList").value === "filaments" && !filaments) loadSpools(); else renderSpools(); };
 $("spoolReload").onclick = loadSpools;
+$("wipeTag").onclick = async () => {
+  const r = await api("/api/write", {wipe: true});
+  if (!r.ok) { setStatus($("writeStatus"), r.error, false); return; }
+  await refresh();
+};
 $("writeCancel").onclick = async () => { await api("/api/write", {cancel: true}); setStatus($("writeStatus"), ""); await refresh(); };
 
 // The board's button changes the active printer's slot: show it on the

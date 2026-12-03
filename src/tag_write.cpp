@@ -19,6 +19,7 @@ constexpr size_t MAX_CC4_MEMORY = 2040;
 enum class State : uint8_t { None, Waiting, Done, Failed };
 
 State state = State::None;
+bool wiping = false;    // wipe the next tag instead of writing a spool
 Format format = Format::Auto;
 SpoolData spool;
 String title;
@@ -96,8 +97,8 @@ void finish(bool ok, const String &text) {
     state = ok ? State::Done : State::Failed;
     message = text;
     app.feedback.play(ok ? Signal::Success : Signal::Failure);
-    if (ok && spool.color >= 0) app.feedback.holdColor(spool.color);
-    banner(ok ? "Written: #" + String(spool.spoolId) : "Not written", BANNER);
+    if (ok && !wiping && spool.color >= 0) app.feedback.holdColor(spool.color);
+    banner(wiping ? (ok ? "Tag wiped" : "Not wiped") : ok ? "Written: #" + String(spool.spoolId) : "Not written", BANNER);
     log_i("tag write: %s", text.c_str());
 }
 
@@ -259,6 +260,84 @@ void writeType5(const Tag &tag) {
     finish(true, text);
 }
 
+// An empty NDEF message, then zeros, over a TLV area of size bytes.
+std::vector<uint8_t> emptyArea(size_t size) {
+    std::vector<uint8_t> area(size, 0);
+    const uint8_t empty[] = {0x03, 0x00, 0xFE};
+    memcpy(area.data(), empty, std::min(size, sizeof(empty)));
+    return area;
+}
+
+// The tag's data area: an empty NDEF message, then zeros. "" when done or
+// there was nothing to wipe (note says which), else why not.
+String wipeData(const Tag &tag, String &note) {
+    const auto &m = tag.memory;
+    std::vector<uint8_t> image;
+    int first;
+    if (tag.kind == TagKind::Type2) {
+        if (m.size() < 16 || m[12] != 0xE1) {
+            note = "it holds no NDEF data";
+            return "";
+        }
+        if ((m[15] & 0x0F) != 0 || m[10] || m[11]) return "the tag is read-only or locked";
+        image = emptyArea(m[14] * 8);
+        first = 4;
+    } else {
+        size_t blockSize = tag.blockSize;
+        if (m.size() < 8 || (blockSize != 4 && blockSize != 8)) return "its memory could not be read";
+        if (m[0] == 0xE1 || m[0] == 0xE2) {
+            if ((m[1] & 0x03) != 0) return "the tag is read-only";
+            size_t ccLen = m[2] ? 4 : 8;
+            size_t memory = std::min(m[2] ? (size_t)m[2] * 8 : (size_t)((m[6] << 8) | m[7]) * 8, m.size());
+            if (memory <= ccLen) return "the tag is too small";
+            // From the block holding the end of the capability container,
+            // which is written back as it is.
+            first = ccLen / blockSize;
+            image.assign(m.begin() + first * blockSize, m.begin() + ccLen);
+            auto area = emptyArea(memory - ccLen);
+            image.insert(image.end(), area.begin(), area.end());
+        } else {
+            bool blank = true;
+            for (uint8_t b : m) blank &= b == 0;
+            if (blank) {
+                note = "it was already blank";
+                return "";
+            }
+            image.assign(m.size(), 0);
+            first = 0;
+        }
+    }
+    return app.reader.writeTag(tag, first, image);
+}
+
+void wipe(const Tag &tag) {
+    // Vendor tags and locked ones keep their data; only Spoolman forgets them.
+    String keep = vendorData(tag), note, error;
+    bool wiped = false;
+    if (!keep.length()) {
+        error = wipeData(tag, note);
+        if (error.length() && error.indexOf("read-only") < 0 && error.indexOf("locked") < 0) {
+            finish(false, "Wiping failed: " + error);
+            return;
+        }
+        if (error.length()) keep = "The tag is read-only or locked";
+        wiped = !error.length() && !note.length();
+    }
+    String text = wiped ? "Wiped tag " + tag.uidHex()
+                  : note.length() ? "Nothing to wipe on tag " + tag.uidHex() + ": " + note
+                                  : "Tag " + tag.uidHex() + " left as it is (" + keep + ")";
+    if (!serverBase.length()) {
+        text += "; no Spoolman set up, so nothing was unlinked";
+    } else {
+        String unlinked, spoolmanError;
+        if (!unlinkTag(serverBase, serverKey, tag.uidHex(), unlinked, spoolmanError))
+            text += "; unlinking in Spoolman failed: " + spoolmanError;
+        else
+            text += unlinked.length() ? "; unlinked in Spoolman from " + unlinked : "; Spoolman had no links to it";
+    }
+    finish(true, text);
+}
+
 }  // namespace
 
 Format formatFromName(const String &name) {
@@ -281,6 +360,7 @@ String start(int spoolId, int newOfFilament, Format f) {
     title = name;
     format = f;
     filamentId = spoolId > 0 ? 0 : newOfFilament;
+    wiping = false;
     createdSpool = 0;
     serverBase = base;
     serverKey = apiKey;
@@ -295,6 +375,25 @@ String start(int spoolId, int newOfFilament, Format f) {
     banner(filamentId ? String("Hold a tag for a new spool") : "Hold a tag to write #" + String(spoolId), 0);
     log_i("tag write: waiting for a tag for %s %d (%s)", filamentId ? "a new spool of filament" : "spool",
           filamentId ? filamentId : spoolId, title.c_str());
+    return "";
+}
+
+String startWipe() {
+    serverBase = serverKey = "";
+    // Without Spoolman the tag is still wiped.
+    app.spoolmanServer(serverBase, serverKey);
+    wiping = true;
+    filamentId = createdSpool = 0;
+    spool = SpoolData();
+    title = "";
+    state = State::Waiting;
+    startedAt = millis();
+    message = "Hold the tag to wipe to the reader";
+    app.reader.forget();
+    app.quietUntil = 0;
+    app.feedback.play(Signal::Waiting);
+    banner("Hold a tag to wipe it", 0);
+    log_i("tag write: waiting for a tag to wipe");
     return "";
 }
 
@@ -313,6 +412,10 @@ void onTag(const Tag &tag) {
     if (tag.incomplete) {
         message = "The tag left the reader too soon; hold it still";
         app.feedback.play(Signal::Failure);
+        return;
+    }
+    if (wiping) {
+        wipe(tag);
         return;
     }
     String refused = vendorData(tag);
@@ -338,6 +441,13 @@ void loop() {
 void toJson(JsonObject out) {
     if (state == State::None) return;
     out["state"] = stateName(state);
+    if (wiping) {
+        out["mode"] = "wipe";
+        out["message"] = message;
+        if (state == State::Waiting) out["left"] = (WAIT - (millis() - startedAt)) / 1000;
+        return;
+    }
+    out["mode"] = "write";
     out["spool"] = spool.spoolId;
     if (filamentId) out["filament"] = filamentId;
     out["title"] = title;

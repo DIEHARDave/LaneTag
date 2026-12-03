@@ -17,6 +17,10 @@ enum class Format : uint8_t { Auto, OpenSpool, OpenPrintTag };
 // Fetch the spool (or, with spoolId 0, the filament a new spool is added
 // for once a tag is taken) from Spoolman and wait for a tag. "" or why not.
 String start(int spoolId, int newOfFilament, Format format);
+// Wait for a tag to wipe: an empty NDEF message and zeros in its data
+// area (blank, OpenSpool, OpenPrintTag and Spoolman tags only), then
+// unlinked everywhere in Spoolman (vendor and locked tags: only that).
+String startWipe();
 void cancel();
 // A spool waits for a tag.
 bool waiting();
@@ -24,7 +28,8 @@ bool waiting();
 void onTag(const Tag &tag);
 // Gives up waiting after a while.
 void loop();
-// State for /api/status: {state: waiting|done|failed, spool (0: not added
+// State for /api/status: {state: waiting|done|failed, mode: write|wipe,
+// spool (0: not added
 // yet), filament (a new spool's), title, format,
 // message, left (s)}; nothing before the first write.
 void toJson(JsonObject out);

@@ -525,7 +525,8 @@ void handleFilaments() {
 
 // POST /api/write {"spool": id, "format": "auto"|"openspool"|"openprinttag"}
 // waits for a tag to write the spool to; {"filament": id} instead adds a new
-// spool of that filament once a tag is taken; {"cancel": true} stops waiting.
+// spool of that filament once a tag is taken; {"wipe": true} wipes the next
+// tag and unlinks it in Spoolman; {"cancel": true} stops waiting.
 void handleWrite() {
     if (!authorized()) return;
     JsonDocument doc;
@@ -537,7 +538,7 @@ void handleWrite() {
         sendJson(200, reply);
         return;
     }
-    String error = tagwrite::start(doc["spool"] | 0, doc["filament"] | 0, tagwrite::formatFromName(doc["format"] | "auto"));
+    String error = (doc["wipe"] | false) ? tagwrite::startWipe() : tagwrite::start(doc["spool"] | 0, doc["filament"] | 0, tagwrite::formatFromName(doc["format"] | "auto"));
     if (error.length()) {
         sendError(400, error);
         return;

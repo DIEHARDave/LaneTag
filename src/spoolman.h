@@ -46,9 +46,11 @@ Measured measureSpool(const String &base, const String &apiKey, int spoolId, int
 // Whether Spoolman answers, as a one-slot list for the page.
 SlotList spoolmanStatus(const PrinterConfig &server);
 // The spools that are not archived, for picking one to write to a tag:
-// [{id, title, color ("RRGGBB" or ""), remaining (g), location}].
+// [{id, title, color ("RRGGBB" or ""), remaining (g), location, filament,
+// material, vendor}].
 bool listSpools(const String &base, const String &apiKey, JsonDocument &out, String &error);
-// Every filament, for adding a spool of it: [{id, title, color}].
+// Every filament, for adding a spool of it: [{id, title, color, material,
+// vendor}].
 bool listFilaments(const String &base, const String &apiKey, JsonDocument &out, String &error);
 // A filament, as a tag of a new spool of it describes it (spoolId 0).
 bool fetchFilament(const String &base, const String &apiKey, int filamentId, SpoolData &spool, String &title,
@@ -60,3 +62,7 @@ bool deleteSpool(const String &base, const String &apiKey, int spoolId, String &
 // One spool, as a tag describes it; title is Spoolman's name for it.
 bool fetchSpool(const String &base, const String &apiKey, int spoolId, SpoolData &spool, String &title,
                 String &error);
+// Unlink a tag everywhere Spoolman knows it: its own tag links on spools
+// and filaments, and the Card UIDs / nfc_id fields. unlinked lists what it
+// came off ("" for nothing).
+bool unlinkTag(const String &base, const String &apiKey, const String &tagUid, String &unlinked, String &error);
