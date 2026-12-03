@@ -37,6 +37,7 @@
 
 #include "app.h"
 #include "decoders.h"
+#include "scale.h"
 #include "sleep.h"
 #include "spoolman.h"
 #include "version.h"
@@ -268,7 +269,7 @@ void App::handleTag(const Tag &tag) {
     // reports to its own server itself.
     String report = spoolmanBase(config.spoolmanReport);
     if (report.length() && !(printer && printer->model == Model::Spoolman && printer->baseUrl() == report))
-        reportScan(report, "", tag, last.filament, readerName());
+        last.reportedSpool = reportScan(report, "", tag, last.filament, readerName()).spoolId;
     if (!printer) {
         last.status = "No printer set up yet; add one on the Printers tab";
         return;
@@ -393,6 +394,9 @@ void setup() {
     configTime(0, 0, "pool.ntp.org", "time.google.com");
     if (MDNS.begin(app.config.hostname.c_str())) MDNS.addService("http", "tcp", 80);
     webBegin();
+#ifdef HAS_SCALE
+    scale::begin();
+#endif
     // The sleep timer starts once on the network (joining can take 30 s).
     app.usedAt = millis();
 }
@@ -405,6 +409,9 @@ void loop() {
     buttonLoop();
 #ifdef HAS_VOICE
     voice::loop();
+#endif
+#ifdef HAS_SCALE
+    scale::loop();
 #endif
     sleepLoop();
     if (app.apMode && app.config.wifiSsid.length()) {

@@ -505,6 +505,23 @@ bool spoolForUid(const String &base, const String &apiKey, const String &tagUid,
     return true;
 }
 
+Measured measureSpool(const String &base, const String &apiKey, int spoolId, int grossGrams) {
+    Measured result;
+    JsonDocument body, filter, spool;
+    body["weight"] = grossGrams;
+    filter["id"] = true;
+    filter["remaining_weight"] = true;
+    filter["filament"]["name"] = true;
+    filter["filament"]["material"] = true;
+    filter["filament"]["vendor"]["name"] = true;
+    if (!call(base, apiKey, "PUT", "/spool/" + String(spoolId) + "/measure", json(body), spool, result.error, &filter))
+        return result;
+    result.ok = true;
+    result.remaining = spool["remaining_weight"] | 0.0f;
+    result.title = spoolTitle(spool);
+    return result;
+}
+
 SlotList spoolmanStatus(const PrinterConfig &server) {
     SlotList list;
     JsonDocument info;

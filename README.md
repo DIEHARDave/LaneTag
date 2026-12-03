@@ -664,6 +664,36 @@ Spoolman resolves a scan through the tags linked in Spoolman itself. A
 spools once at a Spoolman entry is enough for the browser to know them
 afterwards.
 
+### Weighing spools on a Bluetooth scale (experimental)
+
+The `esp32-c3-scale` build connects to a Renpho smart nutrition scale
+(**ES-SNG01**) over Bluetooth and sends a scanned spool's weight to
+Spoolman. Turn it on under **Settings > Bluetooth scale**. Then scan a spool's
+tag and put the spool on the scale, in either order. Once the weight settles,
+LaneTag sends the gross weight to Spoolman (`PUT /api/v1/spool/{id}/measure`).
+Spoolman takes off the empty spool's weight, set on the spool or its
+filament, and keeps what is left. The result appears as the scan's status:
+"Weighed 1012 g: 812 g left of ...".
+
+- **Which spool:** the spool the printer found for the tag, or the spool ID
+  on the tag. Failing those, LaneTag uses the spool Spoolman's tag scanning
+  matched or a tag linked to a spool in Spoolman.
+- **Which Spoolman:** the **Spoolman (no printer)** entry when it is the
+  active target, else the **Report every scan to Spoolman at** address, else
+  any Spoolman entry.
+- **When:** up to 2 minutes after a scan, and again when the settled weight
+  changes by 2 g or more. Less than 50 g is ignored. A spool left on the
+  scale from the last weighing is not sent to the next scanned tag. Set
+  **Send the weight** to **Only with the Send button** to send by hand from
+  the Scan tab, which also has **Tare**.
+- The scale takes one Bluetooth connection: close the Renpho app (and
+  SpoolKid) while LaneTag holds it. The scale switches itself off when idle;
+  LaneTag reconnects when it is switched on again.
+
+The scale protocol comes from
+[ha-renpho-food-scale](https://github.com/lapelotanodobla/ha-renpho-food-scale)
+(PROTOCOL.md). This build has not run on hardware yet.
+
 ### The display
 
 ![The reader on an Ideaspark ESP32 with its built-in two-color 0.96" OLED, after a Snapmaker PLA SnapSpeed spool went into slot 1 of an AD5X as Spoolman spool 14](docs/oled-display.jpg)
@@ -879,7 +909,9 @@ The page uses a small JSON API, also usable from scripts: `GET /api/status`
 progress and the printers found so far),
 `POST /api/restart`, `POST /update` (firmware upload), and `POST /api/ota
 {"url": release file, "sha256": hex}` (install a release from GitHub) with
-`GET /api/ota` (its progress). The protocol between the
+`GET /api/ota` (its progress). Scale builds add `POST /api/scale
+{"send": true}` (send the weight on the pan for the last scan) and
+`{"tare": true}`, and a `scale` object in `/api/status`. The protocol between the
 reader and LaneTag for Klipper is in that plugin's
 [docs/remote-api.md](https://github.com/DIEHARDave/lanetag-klipper/blob/main/docs/remote-api.md).
 

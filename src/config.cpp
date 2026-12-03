@@ -318,6 +318,10 @@ void configToJson(const Config &config, JsonObject out, bool secrets) {
     display["sleep"] = config.display.sleepMinutes;
     display["boot_logo"] = config.display.bootLogo;
     out["spoolman_report"] = config.spoolmanReport;
+    JsonObject scale = out["scale"].to<JsonObject>();
+    scale["enabled"] = config.scale.enabled;
+    scale["name"] = config.scale.name;
+    scale["auto_send"] = config.scale.autoSend;
     JsonArray printers = out["printers"].to<JsonArray>();
     for (auto &p : config.printers) {
         JsonObject o = printers.add<JsonObject>();
@@ -457,6 +461,16 @@ String configFromJson(Config &config, JsonObjectConst in, bool &restart) {
         next.spoolmanReport.trim();
         if (next.spoolmanReport.indexOf(' ') >= 0) return "the Spoolman address has a space in it";
     }
+    JsonObjectConst scale = in["scale"];
+    if (!scale.isNull()) {
+        if (!scale["enabled"].isNull()) next.scale.enabled = scale["enabled"].as<bool>();
+        if (scale["name"].is<const char *>()) {
+            next.scale.name = scale["name"].as<const char *>();
+            next.scale.name.trim();
+        }
+        if (!next.scale.name.length()) return "the scale needs its Bluetooth name";
+        if (!scale["auto_send"].isNull()) next.scale.autoSend = scale["auto_send"].as<bool>();
+    }
     JsonArrayConst printers = in["printers"];
     if (!printers.isNull()) {
         if (printers.size() > MAX_PRINTERS) return "at most " + String(MAX_PRINTERS) + " printers";
@@ -551,6 +565,7 @@ String configFromJson(Config &config, JsonObjectConst in, bool &restart) {
     if (next.active >= (int)next.printers.size()) next.active = 0;
 
     restart = next.wifiSsid != config.wifiSsid || next.wifiPass != config.wifiPass ||
+              next.scale.enabled != config.scale.enabled || next.scale.name != config.scale.name ||
               next.hostname != config.hostname || next.reader.chip != config.reader.chip ||
               next.reader.bus != config.reader.bus ||
               next.reader.sda != config.reader.sda || next.reader.scl != config.reader.scl ||

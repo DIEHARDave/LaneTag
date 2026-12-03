@@ -126,6 +126,17 @@ struct PrinterConfig {
     String baseUrl() const;
 };
 
+// A Bluetooth kitchen scale (firmware built with HAS_SCALE): weighs the
+// scanned spool and sends the weight to Spoolman.
+struct ScaleConfig {
+    bool enabled = false;
+    // The scale's Bluetooth name, or the start of it.
+    String name = "ES-SNG01";
+    // Send the first settled weight after a scan (and later changes) without
+    // pressing Send.
+    bool autoSend = true;
+};
+
 struct Config {
     String hostname = "lanetag";
     String wifiSsid;
@@ -147,6 +158,7 @@ struct Config {
     // Spoolman to report every scan to ("host" or "host:port"; "": none),
     // for its web page's tag scanning.
     String spoolmanReport;
+    ScaleConfig scale;
 
     const PrinterConfig *activePrinter() const {
         return active >= 0 && active < (int)printers.size() ? &printers[active] : nullptr;

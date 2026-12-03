@@ -41,6 +41,7 @@ a{color:var(--accent)}
 .slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-top:12px}
 .slot{display:flex;gap:8px;align-items:center;text-align:left;border:1px solid var(--line);background:var(--bg);color:var(--text);border-radius:8px;padding:8px;font:inherit;cursor:pointer}
 .slot:disabled{opacity:.55;cursor:default}
+.btn:disabled{opacity:.55;cursor:default}
 .slot.next{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent);opacity:1}
 .slot.next span em{color:var(--accent);font-style:normal;font-weight:600}
 .slot i.q{display:flex;align-items:center;justify-content:center;font-style:normal;font-weight:600;font-size:13px;color:var(--muted);background:var(--chip)}
@@ -99,6 +100,16 @@ input,select{width:100%;padding:8px 10px;border:1px solid var(--line);border-rad
       <button class="btn hidden" id="resend">Send to printer again</button>
       <button class="btn hidden" id="cancel">Cancel</button>
       <button class="btn" id="rescan">Read the tag again</button>
+    </div>
+  </div>
+  <div class="card hidden" id="scaleCard">
+    <h2>Scale</h2>
+    <div class="title" id="scaleWeight">&ndash;</div>
+    <div class="muted" id="scaleState"></div>
+    <div class="msg hidden" id="scaleMsg"></div>
+    <div class="actions">
+      <button class="btn primary" id="scaleSend">Send weight to Spoolman</button>
+      <button class="btn" id="scaleTare">Tare</button>
     </div>
   </div>
 </section>
@@ -182,6 +193,17 @@ input,select{width:100%;padding:8px 10px;border:1px solid var(--line);border-rad
     <div class="hint">Spoolman 0.27 or newer: this reader then shows up in Spoolman's settings under Tag scanning, and a browser paired with it (or set to auto-navigate) opens the scanned spool, whichever printer the scan goes to. Spoolman finds the spool by tags linked in Spoolman; a Spoolman entry on the Printers tab links them as it finds or adds spools.</div>
     <div class="actions"><button class="btn primary" id="saveReport">Save</button></div>
     <div class="msg" id="reportMsg"></div>
+  </div>
+  <div class="card hidden" id="scaleSettings">
+    <h2>Bluetooth scale</h2>
+    <div class="grid">
+      <div><label for="scaleOn">Scale</label><select id="scaleOn"><option value="0">Off</option><option value="1">On</option></select></div>
+      <div><label for="scaleName">Bluetooth name</label><input id="scaleName" placeholder="ES-SNG01"></div>
+      <div><label for="scaleAuto">Send the weight</label><select id="scaleAuto"><option value="1">On its own after a scan</option><option value="0">Only with the Send button</option></select></div>
+    </div>
+    <div class="hint">Renpho smart nutrition scale (ES-SNG01). Scan a spool's tag and put the spool on the scale, in either order: once the weight settles, it goes to Spoolman, which takes off the empty spool's weight (set on the spool or its filament in Spoolman) and keeps what is left. A weight is sent up to 2 minutes after a scan, and again when it changes. The spool is the one the printer or Spoolman found for the tag. The weight goes to the Spoolman entry when it is the active target, else to the address above. The scale takes one Bluetooth connection: close the Renpho app and SpoolKid.</div>
+    <div class="actions"><button class="btn primary" id="saveScale">Save</button></div>
+    <div class="msg" id="scaleSetMsg"></div>
   </div>
   <div class="card">
     <h2>Display</h2>
@@ -468,12 +490,39 @@ async function loadVoice() {
 $("voiceCancel").onclick = async () => { await api("/api/voice", {cancel: true}); loadVoice(); };
 $("voiceClear").onclick = async () => { await api("/api/voice", {clear: -1}); loadVoice(); };
 
+// The Bluetooth scale (firmware with scale support only).
+function renderScale() {
+  const sc = status.scale;
+  $("scaleSettings").classList.toggle("hidden", !sc);
+  $("scaleCard").classList.toggle("hidden", !sc || !sc.enabled);
+  if (!sc || !sc.enabled) return;
+  const on = sc.state === "connected", has = on && sc.grams !== undefined, name = sc.device || sc.name;
+  $("scaleWeight").textContent = has ? sc.grams + " g" : "–";
+  $("scaleState").textContent = on ? name + (has ? (sc.settled ? ", settled" : ", settling...") : ", waiting for a weight")
+    : sc.state === "connecting" ? "Connecting to " + name + "..."
+    : "Looking for " + name + "; switch it on" + (sc.error ? " (" + sc.error + ")" : "");
+  $("scaleSend").disabled = !has || !sc.settled || sc.grams <= 0 || !status.scan;
+  $("scaleTare").disabled = !on;
+}
+async function scaleAction(body) {
+  const r = await api("/api/scale", body);
+  setStatus($("scaleMsg"), r.ok ? "" : r.error, r.ok ? undefined : false);
+  refresh();
+}
+$("scaleSend").onclick = () => scaleAction({send: true});
+$("scaleTare").onclick = () => scaleAction({tare: true});
+$("saveScale").onclick = async () => {
+  const r = await api("/api/config", {scale: {enabled: $("scaleOn").value === "1",
+    name: $("scaleName").value.trim() || "ES-SNG01", auto_send: $("scaleAuto").value === "1"}});
+  setStatus($("scaleSetMsg"), r.ok ? (r.restart ? "Saved; restarting" : "Saved") : r.error, r.ok);
+};
+
 async function refresh() {
   try {
     status = await api("/api/status");
     $("voiceCard").classList.toggle("hidden", !status.voice);
     if (status.voice && $("settings").classList.contains("on")) loadVoice();
-    renderHeader(); renderTarget(); renderScan(); renderSlots();
+    renderHeader(); renderTarget(); renderScan(); renderSlots(); renderScale();
     followSlots();
     loadSlots(false);
   } catch (e) {
@@ -753,6 +802,10 @@ function renderSettings() {
   $("dispSleep").value = d.sleep ?? 10;
   $("dispLogo").value = d.boot_logo === false ? 0 : 1;
   $("smReport").value = config.spoolman_report || "";
+  const sc = config.scale || {};
+  $("scaleOn").value = sc.enabled ? 1 : 0;
+  $("scaleName").value = sc.name || "ES-SNG01";
+  $("scaleAuto").value = sc.auto_send === false ? 0 : 1;
   showDisplay();
   showBus();
 }

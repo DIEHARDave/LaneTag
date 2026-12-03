@@ -33,5 +33,14 @@ TagMatch reportScan(const String &base, const String &apiKey, const Tag &tag, co
 // The spool a tag's UID is linked to (Spoolman's own tag links, Card UIDs
 // or nfc_id), 0 for none; false, with error, when Spoolman can't be asked.
 bool spoolForUid(const String &base, const String &apiKey, const String &tagUid, int &spoolId, String &error);
+// A spool weighed on a scale: Spoolman takes the empty spool's weight off
+// the gross weight (PUT /spool/{id}/measure) and sets what is left.
+struct Measured {
+    bool ok = false;
+    float remaining = 0;        // grams of filament left
+    String title;               // the spool, as Spoolman names it
+    String error;
+};
+Measured measureSpool(const String &base, const String &apiKey, int spoolId, int grossGrams);
 // Whether Spoolman answers, as a one-slot list for the page.
 SlotList spoolmanStatus(const PrinterConfig &server);
