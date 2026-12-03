@@ -299,6 +299,17 @@ void onData(NimBLERemoteCharacteristic *, uint8_t *data, size_t length, bool) {
     }
 }
 
+// A scale matched before its name came in (Renpho scales put the name in
+// the scan response) is known only by its address: ask the scale for its
+// name (Generic Access, Device Name), else use the name set in Settings.
+void nameFromScale() {
+    if (!device.equalsIgnoreCase(address)) return;
+    std::string name = client->getValue(NimBLEUUID((uint16_t)0x1800), NimBLEUUID((uint16_t)0x2A00));
+    while (!name.empty() && (name.back() == '\0' || isspace((unsigned char)name.back()))) name.pop_back();
+    if (!name.empty()) device = name.c_str();
+    else if (!app.config.scale.name.equalsIgnoreCase(address)) device = app.config.scale.name;
+}
+
 void setState(State next) {
     state = next;
     stateAt = millis();
@@ -506,6 +517,7 @@ void loop() {
         if (linkUp) {
             linkUp = false;
             if (subscribe()) {
+                nameFromScale();
                 setState(State::Connected);
                 log_i("scale: %s connected", device.c_str());
             } else {
