@@ -157,6 +157,7 @@ Filament decodeOpenPrintTag(const Tag &, const std::vector<NdefRecord> &records)
         f.nozzleMin = opt.nozzleMin;
         f.nozzleMax = opt.nozzleMax;
         f.bedTemp = opt.bedTemp;
+        f.spoolId = opt.spoolId;
         return withDefaults(f);
     }
     return Filament();

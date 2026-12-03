@@ -11,6 +11,8 @@
 #include "version.h"
 #include "voice.h"
 #include "scale.h"
+#include "spoolman.h"
+#include "tag_write.h"
 #include "web_page.h"
 
 namespace {
@@ -111,6 +113,11 @@ void handleStatus() {
 #ifdef HAS_SCALE
     scale::toJson(doc["scale"].to<JsonObject>());
 #endif
+    {
+        JsonObject write = doc["write"].to<JsonObject>();
+        tagwrite::toJson(write);
+        if (!write.size()) doc.remove("write");
+    }
     doc["active"] = app.config.active;
     JsonArray printers = doc["printers"].to<JsonArray>();
     for (auto &p : app.config.printers) {
@@ -478,6 +485,50 @@ void handleVoiceWav() {
 }
 #endif
 
+// GET /api/spools: Spoolman's spools, for picking one to write to a tag.
+void handleSpools() {
+    if (!authorized()) return;
+    String base, apiKey, error;
+    if (!app.spoolmanServer(base, apiKey)) {
+        sendError(400, "no Spoolman set up: add a Spoolman entry on the Printers tab, or Spoolman's address under Settings");
+        return;
+    }
+    JsonDocument doc;
+    JsonDocument list;
+    if (!listSpools(base, apiKey, list, error)) {
+        sendError(502, error);
+        return;
+    }
+    doc["ok"] = true;
+    doc["spoolman"] = base;
+    doc["spools"] = list.as<JsonArray>();
+    sendJson(200, doc);
+}
+
+// POST /api/write {"spool": id, "format": "auto"|"openspool"|"openprinttag"}
+// waits for a tag to write the spool to; {"cancel": true} stops waiting.
+void handleWrite() {
+    if (!authorized()) return;
+    JsonDocument doc;
+    if (!readBody(doc)) return;
+    if (doc["cancel"] | false) {
+        tagwrite::cancel();
+        JsonDocument reply;
+        reply["ok"] = true;
+        sendJson(200, reply);
+        return;
+    }
+    String error = tagwrite::start(doc["spool"] | 0, tagwrite::formatFromName(doc["format"] | "auto"));
+    if (error.length()) {
+        sendError(400, error);
+        return;
+    }
+    JsonDocument reply;
+    reply["ok"] = true;
+    tagwrite::toJson(reply["write"].to<JsonObject>());
+    sendJson(200, reply);
+}
+
 void handleRestart() {
     if (!authorized()) return;
     JsonDocument reply;
@@ -570,6 +621,8 @@ void webBegin() {
     server.on("/api/discover", HTTP_POST, handleDiscover);
     server.on("/api/discover", HTTP_GET, handleFound);
     server.on("/api/restart", HTTP_POST, handleRestart);
+    server.on("/api/spools", HTTP_GET, handleSpools);
+    server.on("/api/write", HTTP_POST, handleWrite);
 #ifdef HAS_SCALE
     server.on("/api/scale", HTTP_POST, handleScale);
 #endif

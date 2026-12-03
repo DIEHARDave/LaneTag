@@ -13,6 +13,7 @@
 #include "config.h"
 #include "printers.h"
 #include "tag.h"
+#include "tag_image.h"
 
 PrinterReply spoolmanScan(const PrinterConfig &server, const Tag &tag, const Filament &f, const String &readerName);
 
@@ -44,3 +45,9 @@ struct Measured {
 Measured measureSpool(const String &base, const String &apiKey, int spoolId, int grossGrams);
 // Whether Spoolman answers, as a one-slot list for the page.
 SlotList spoolmanStatus(const PrinterConfig &server);
+// The spools that are not archived, for picking one to write to a tag:
+// [{id, title, color ("RRGGBB" or ""), remaining (g), location}].
+bool listSpools(const String &base, const String &apiKey, JsonDocument &out, String &error);
+// One spool, as a tag describes it; title is Spoolman's name for it.
+bool fetchSpool(const String &base, const String &apiKey, int spoolId, SpoolData &spool, String &title,
+                String &error);

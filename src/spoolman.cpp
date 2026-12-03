@@ -541,3 +541,63 @@ SlotList spoolmanStatus(const PrinterConfig &server) {
     list.ok = true;
     return list;
 }
+
+bool listSpools(const String &base, const String &apiKey, JsonDocument &out, String &error) {
+    JsonDocument filter, spools;
+    JsonObject f = filter.add<JsonObject>();
+    f["id"] = true;
+    f["remaining_weight"] = true;
+    f["location"] = true;
+    f["filament"]["name"] = true;
+    f["filament"]["material"] = true;
+    f["filament"]["color_hex"] = true;
+    f["filament"]["multi_color_hexes"] = true;
+    f["filament"]["vendor"]["name"] = true;
+    if (!call(base, apiKey, "GET", "/spool?allow_archived=false&sort=id:desc", "", spools, error, &filter))
+        return false;
+    JsonArray list = out.to<JsonArray>();
+    for (JsonVariantConst spool : spools.as<JsonArrayConst>()) {
+        JsonObject o = list.add<JsonObject>();
+        o["id"] = spool["id"] | 0;
+        o["title"] = spoolTitle(spool);
+        o["color"] = spoolColor(spool);
+        if (!spool["remaining_weight"].isNull()) o["remaining"] = (int)(spool["remaining_weight"] | 0.0f);
+        // A copy: a const char * would point into spools, gone on return.
+        String location = spool["location"] | "";
+        if (location.length()) o["location"] = location;
+    }
+    return true;
+}
+
+bool fetchSpool(const String &base, const String &apiKey, int spoolId, SpoolData &spool, String &title,
+                String &error) {
+    JsonDocument filter, doc;
+    for (const char *key : {"id", "initial_weight", "spool_weight", "used_weight"}) filter[key] = true;
+    JsonObject f = filter["filament"].to<JsonObject>();
+    for (const char *key : {"name", "material", "color_hex", "multi_color_hexes", "diameter", "density", "weight",
+                            "spool_weight", "settings_extruder_temp", "settings_bed_temp"})
+        f[key] = true;
+    f["vendor"]["name"] = true;
+    if (!call(base, apiKey, "GET", "/spool/" + String(spoolId), "", doc, error, &filter)) return false;
+    JsonVariantConst filament = doc["filament"];
+    spool = SpoolData();
+    spool.spoolId = doc["id"] | spoolId;
+    spool.material = (const char *)(filament["material"] | "");
+    spool.brand = (const char *)(filament["vendor"]["name"] | "");
+    spool.name = (const char *)(filament["name"] | "");
+    String color = spoolColor(doc);
+    if (color.length() == 6) spool.color = strtol(color.c_str(), nullptr, 16);
+    // An alpha in Spoolman's own color ("RRGGBBAA").
+    String raw = filament["color_hex"] | "";
+    raw.replace("#", "");
+    if (raw.length() == 8) spool.alpha = strtol(raw.substring(6).c_str(), nullptr, 16);
+    spool.diameter = filament["diameter"] | 0.0f;
+    spool.density = filament["density"] | 0.0f;
+    spool.weight = (int)(doc["initial_weight"] | (filament["weight"] | 0.0f));
+    spool.spoolWeight = (int)(doc["spool_weight"] | (filament["spool_weight"] | 0.0f));
+    spool.usedWeight = (int)(doc["used_weight"] | 0.0f);
+    spool.nozzleTemp = filament["settings_extruder_temp"] | 0;
+    spool.bedTemp = filament["settings_bed_temp"] | 0;
+    title = spoolTitle(doc);
+    return true;
+}

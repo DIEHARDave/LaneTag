@@ -19,6 +19,8 @@ struct OpenPrintTag {
     int nozzleMin = 0;
     int nozzleMax = 0;
     int bedTemp = 0;
+    int spoolId = 0;        // Spoolman spool, from the aux section's general
+                            // purpose range when its user is "spoolman"
 };
 
 // False when the payload holds no OpenPrintTag main section.

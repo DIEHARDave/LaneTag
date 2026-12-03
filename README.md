@@ -670,6 +670,37 @@ Spoolman resolves a scan through the tags linked in Spoolman itself. A
 spools once at a Spoolman entry is enough for the browser to know them
 afterwards.
 
+### Writing Spoolman spools to tags (experimental)
+
+The **Write tag** tab lists the spools in your Spoolman (the active
+Spoolman entry, else the address under **Settings > Spoolman tag
+scanning**, else any Spoolman entry). Pick one, then hold a tag to the
+reader within a minute:
+
+* **NTAG213/215/216** (and other NFC Forum Type 2 tags) get
+  [OpenSpool](https://openspool.io) JSON with the spool's material, color,
+  brand, temperatures, weight, diameter and its Spoolman `spool_id`, so
+  every LaneTag method finds the spool in Spoolman. An NTAG213 holds only
+  144 bytes: the optional fields are left out, least useful first, and
+  with a long brand name the spool ID too (the page says what was left
+  out). NTAG215 tags have room for everything.
+* **ISO 15693 tags** (ICODE SLIX2) get [OpenPrintTag](https://openprinttag.org),
+  filling the tag as the spec recommends: material, brand, name, color,
+  temperatures, density, diameter, full and empty weights in the main
+  section, the used weight and the spool ID (general purpose range, user
+  `spoolman`, key 65400) in the aux section. Writing these needs a PN5180
+  reader. The format menu can also put OpenSpool on them.
+
+Only blank tags and tags that already hold OpenSpool, OpenPrintTag or a
+Spoolman link are written. MIFARE Classic tags (Bambu Lab, Creality,
+Snapmaker), Type 4 tags, tags with other vendors' data and read-only or
+locked tags are refused, and the spool keeps waiting for another tag. Type 2
+tags must be NDEF formatted (new NTAGs are); the reader never writes
+their one-time capability container. Nothing is locked after writing.
+
+Tested on a PC against LaneTag's and LaneTag for Klipper's decoders
+(`tools/tagwrite`); not yet written to a real tag.
+
 ### Weighing spools on a scale (experimental)
 
 Every build except `esp32-c5`, `esp32-c5-lcd`, `esp32-c6`, `esp32-c6-lcd`
@@ -919,6 +950,9 @@ active buzzer.
 | Simple text (`PLA:FF0000`, JSON) | yes | yes |
 | OpenPrintTag (ISO 15693) | yes, with a PN5180 (the PN532 and RC522 cannot read ISO 15693) | yes |
 
+The reader also writes OpenSpool and OpenPrintTag tags for Spoolman spools;
+see [Writing Spoolman spools to tags](#writing-spoolman-spools-to-tags-experimental).
+
 The reader's OpenTag3D and TigerTag decoders are ported from LaneTag for Klipper but
 have not been tried with real tags yet; reports either way are welcome.
 
@@ -950,7 +984,10 @@ The page uses a small JSON API, also usable from scripts: `GET /api/status`
 `POST /api/test`, `POST /api/rescan`, `GET /api/networks`,
 `POST /api/discover` (start a printer search) and `GET /api/discover` (its
 progress and the printers found so far),
-`POST /api/restart`, `POST /update` (firmware upload), and `POST /api/ota
+`POST /api/restart`, `GET /api/spools` (Spoolman's spools), `POST /api/write
+{"spool": id, "format": "auto"|"openspool"|"openprinttag"}` (write the
+spool to the next tag; `{"cancel": true}` stops waiting; progress in the
+`write` object of `/api/status`), `POST /update` (firmware upload), and `POST /api/ota
 {"url": release file, "sha256": hex}` (install a release from GitHub) with
 `GET /api/ota` (its progress). Builds with the scale (see above) add `POST /api/scale
 {"send": true}` (send the weight on the pan for the last scan),

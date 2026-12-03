@@ -41,6 +41,9 @@ struct App {
     uint32_t voiceUntil = 0;
 
     String readerName() const;
+    // The Spoolman server for weights and tag writing: the active Spoolman
+    // entry, else the one scans are reported to, else any Spoolman entry.
+    bool spoolmanServer(String &base, String &apiKey) const;
     // A new tag was read: decode it and send it to the active printer.
     void handleTag(const Tag &tag);
     // Put the last scan into a slot of printer index.

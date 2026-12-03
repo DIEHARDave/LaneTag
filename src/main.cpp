@@ -40,6 +40,7 @@
 #include "scale.h"
 #include "sleep.h"
 #include "spoolman.h"
+#include "tag_write.h"
 #include "version.h"
 #include "voice.h"
 
@@ -248,6 +249,25 @@ String App::readerName() const {
     return lower.indexOf("lanetag") >= 0 ? config.hostname : "LaneTag " + config.hostname;
 }
 
+bool App::spoolmanServer(String &base, String &apiKey) const {
+    const PrinterConfig *active = config.activePrinter();
+    if (active && active->model == Model::Spoolman) {
+        base = active->baseUrl();
+        apiKey = active->apiKey;
+        return true;
+    }
+    base = spoolmanBase(config.spoolmanReport);
+    apiKey = "";
+    if (base.length()) return true;
+    for (const PrinterConfig &p : config.printers) {
+        if (p.model != Model::Spoolman) continue;
+        base = p.baseUrl();
+        apiKey = p.apiKey;
+        return true;
+    }
+    return false;
+}
+
 void App::record(const PrinterReply &reply) {
     last.ok = reply.ok;
     last.status = reply.message;
@@ -426,6 +446,7 @@ void loop() {
     scale::loop();
 #endif
     sleepLoop();
+    tagwrite::loop();
     if (app.apMode && app.config.wifiSsid.length()) {
         if (WiFi.status() == WL_CONNECTED) {
             // Back on the home network: close the setup access point.
@@ -463,6 +484,12 @@ void loop() {
     lastPoll = millis();
     Tag tag;
     if (!app.reader.poll(tag)) return;
+    // A spool waiting to be written to a tag takes the next tag read.
+    if (tagwrite::waiting()) {
+        tagwrite::onTag(tag);
+        if (!tag.incomplete) app.quietUntil = millis() + SCAN_HOLDOFF;
+        return;
+    }
     app.handleTag(tag);
     if (!tag.incomplete) app.quietUntil = millis() + SCAN_HOLDOFF;
 }

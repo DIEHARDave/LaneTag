@@ -27,6 +27,10 @@ constexpr uint8_t ISO15693_ADDRESSED = 0x22;   // addressed, high data rate
 constexpr uint8_t ISO15693_READ_SINGLE = 0x20;
 constexpr uint8_t ISO15693_READ_MULTIPLE = 0x23;
 constexpr uint8_t ISO15693_SYSTEM_INFO = 0x2B;
+constexpr uint8_t ISO15693_WRITE_SINGLE = 0x21;
+constexpr uint8_t NTAG_WRITE = 0xA2;
+// Tries per page/block before a write gives up.
+constexpr int WRITE_TRIES = 2;
 
 // Offset just past the NDEF TLV of a Type 2 memory image, or -1.
 int ndefEnd(const std::vector<uint8_t> &memory) {
@@ -397,4 +401,50 @@ bool TagReader::readType5(const NfcTarget &target, Tag &tag) {
         block += count;
     }
     return true;
+}
+
+String TagReader::writeTag(const Tag &tag, int first, const std::vector<uint8_t> &data) {
+    if (!chip_->ready()) return "the reader is not answering";
+    NfcTarget target;
+    bool type5 = tag.kind == TagKind::Type5;
+    if (type5 ? !chip_->inventory15693(target) : !chip_->listTarget(target)) return "the tag left the reader";
+    if (target.uidLen != tag.uidLen || memcmp(target.uid, tag.uid, tag.uidLen) != 0)
+        return "another tag is on the reader now";
+    size_t unit = type5 ? tag.blockSize : 4;
+    if (unit < 1 || unit > 32) return "unsupported block size " + String(unit);
+    int units = (data.size() + unit - 1) / unit;
+    uint8_t request[12 + 32] = {ISO15693_ADDRESSED, ISO15693_WRITE_SINGLE};
+    for (int i = 0; i < 8; i++) request[2 + i] = target.uid[7 - i];    // LSB first
+    uint8_t cmd[6] = {NTAG_WRITE};
+    uint8_t resp[8];
+
+    auto writeUnit = [&](int index) {
+        uint8_t *chunk = type5 ? request + 11 : cmd + 2;
+        memset(chunk, 0, unit);
+        size_t from = index * unit;
+        memcpy(chunk, data.data() + from, std::min(unit, data.size() - from));
+        for (int attempt = 0; attempt < WRITE_TRIES; attempt++) {
+            if (type5) {
+                request[10] = first + index;
+                if (chip_->exchange15693(request, 11 + unit, resp, sizeof(resp)) >= 0) return true;
+            } else {
+                cmd[1] = first + index;
+                if (chip_->writeAcked(cmd, sizeof(cmd))) return true;
+                // A NAK halts the card; select it again for the retry.
+                NfcTarget again;
+                if (!chip_->listTarget(again) || !again.sameCard(target)) return false;
+            }
+        }
+        return false;
+    };
+
+    String error;
+    for (int index = 1; index <= units && !error.length(); index++) {
+        int i = index % units;      // 1, 2, ... units-1, then 0
+        if (!writeUnit(i))
+            error = String("the tag did not take ") + (type5 ? "block " : "page ") + String(first + i) +
+                    " (taken off too soon, or write-protected)";
+    }
+    if (!type5) chip_->release();
+    return error;
 }
