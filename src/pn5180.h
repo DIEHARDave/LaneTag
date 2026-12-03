@@ -28,6 +28,7 @@ public:
     int exchange(const uint8_t *data, size_t len, uint8_t *out, size_t expect,
                  uint32_t timeoutMs = 1000) override;
     void release() override;
+    bool writeAcked(const uint8_t *data, size_t len) override;
     int failures() const override { return failures_; }
 
     bool hasIso15693() const override { return true; }

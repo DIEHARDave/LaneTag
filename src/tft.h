@@ -13,6 +13,7 @@
 #include <Arduino.h>
 
 #include "display.h"
+#include "spool_picker.h"
 
 namespace lgfx {
 inline namespace v1 {
@@ -30,7 +31,7 @@ public:
     void off();
 
 private:
-    enum class Screen : uint8_t { Setup, NoReader, Idle, Scan };
+    enum class Screen : uint8_t { Setup, NoReader, Idle, Scan, Picker };
 
     void draw(bool force);
     // The full logo and the version, until splashUntil_ (or a touch or scan).
@@ -45,6 +46,19 @@ private:
     void drawNoReader();
     void drawIdle();
     void drawScan();
+    // Write tag: the spools (or filaments) to pick one from.
+    void drawPicker();
+    void openPicker(bool filaments);
+    void closePicker();
+    void pickerTouched(int x, int y);
+    int pickTopH() const { return header_; }
+    int pickFilterH() const { return compact_ ? 28 : 34; }
+    int pickListY() const { return pickTopH() + pickFilterH(); }
+    int pickRowH() const { return compact_ ? 27 : 32; }
+    int pickRows() const { return (h_ - pickListY()) / pickRowH(); }
+    int pickPageX() const { return w_ - corner_ - 44; }     // the page buttons' column
+    int pickWipeW() const { return 54; }
+    int pickWipeX() const { return w_ - 8 - corner_ - 40 - 6 - pickWipeW(); }   // top bar: Wipe
     // Word-wrapped text in the current font; returns the y below it.
     int wrap(const String &text, int x, int y, int width, int maxLines);
     void touched(int x, int y);
@@ -78,6 +92,13 @@ private:
     bool touchDown_ = false;
     uint32_t changedAt_ = 0, lastDraw_ = 0, lastTouch_ = 0;
     uint32_t splashUntil_ = 0;                  // 0: no logo on the screen
+    int writeX_ = -1;                           // header: left edge of the Write button; -1: none
+    SpoolPicker picker_;
+    bool picking_ = false;
+    bool pickLoading_ = false;
+    int pickTop_ = 0;                           // first item on the page
+    uint32_t pickScan_ = 0;                     // the scan shown when the picker opened
+    String pickError_;
     int sleepMinutes_ = 0;
 };
 

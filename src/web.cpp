@@ -11,6 +11,8 @@
 #include "version.h"
 #include "voice.h"
 #include "scale.h"
+#include "spoolman.h"
+#include "tag_write.h"
 #include "web_page.h"
 
 namespace {
@@ -96,6 +98,8 @@ void handleStatus() {
     doc["ip"] = WiFi.localIP().toString();
     doc["rssi"] = WiFi.RSSI();
     doc["tx_power"] = (int)WiFi.getTxPower() / 4.0;
+    doc["heap"]["free"] = ESP.getFreeHeap();
+    doc["heap"]["largest"] = ESP.getMaxAllocHeap();
     JsonObject reader = doc["reader"].to<JsonObject>();
     reader["ok"] = app.reader.connected();
     reader["name"] = app.reader.describe();
@@ -111,6 +115,11 @@ void handleStatus() {
 #ifdef HAS_SCALE
     scale::toJson(doc["scale"].to<JsonObject>());
 #endif
+    {
+        JsonObject write = doc["write"].to<JsonObject>();
+        tagwrite::toJson(write);
+        if (!write.size()) doc.remove("write");
+    }
     doc["active"] = app.config.active;
     JsonArray printers = doc["printers"].to<JsonArray>();
     for (auto &p : app.config.printers) {
@@ -478,6 +487,92 @@ void handleVoiceWav() {
 }
 #endif
 
+// {"<key>": [rows], "ok": true} (or "ok": false and "error"), sent a row at
+// a time as Spoolman's reply is read: the whole list need never be in
+// memory. An error before Spoolman answers is a plain 502.
+void sendList(const char *key, const std::function<bool(const std::function<bool()> &,
+                                                         const std::function<void(JsonObjectConst)> &, String &)> &list) {
+    bool started = false, first = true;
+    String error;
+    bool ok = list(
+        [&]() {
+            server.setContentLength(CONTENT_LENGTH_UNKNOWN);
+            server.send(200, "application/json", "");
+            server.sendContent(String("{\"") + key + "\":[");
+            started = true;
+            return true;
+        },
+        [&](JsonObjectConst row) {
+            String text;
+            serializeJson(row, text);
+            server.sendContent(first ? text : "," + text);
+            first = false;
+        },
+        error);
+    if (!started) {
+        sendError(502, error);
+        return;
+    }
+    JsonDocument end;
+    end["ok"] = ok;
+    if (!ok) end["error"] = error.length() ? error : String("Spoolman's reply ended early");
+    String tail;
+    serializeJson(end, tail);
+    tail[0] = ',';     // ",\"ok\":...}" after the list
+    server.sendContent("]" + tail);
+    server.sendContent("");
+}
+
+// GET /api/spools: Spoolman's spools, for picking one to write to a tag.
+void handleSpools() {
+    if (!authorized()) return;
+    String base, apiKey, error;
+    if (!app.spoolmanServer(base, apiKey)) {
+        sendError(400, "no Spoolman set up: add a Spoolman entry on the Printers tab, or Spoolman's address under Settings");
+        return;
+    }
+    sendList("spools", [&](const std::function<bool()> &onStart, const std::function<void(JsonObjectConst)> &onRow,
+                           String &error) { return listSpools(base, apiKey, onStart, onRow, error); });
+}
+
+// GET /api/filaments: Spoolman's filaments, for a new spool of one.
+void handleFilaments() {
+    if (!authorized()) return;
+    String base, apiKey, error;
+    if (!app.spoolmanServer(base, apiKey)) {
+        sendError(400, "no Spoolman set up: add a Spoolman entry on the Printers tab, or Spoolman's address under Settings");
+        return;
+    }
+    sendList("filaments", [&](const std::function<bool()> &onStart, const std::function<void(JsonObjectConst)> &onRow,
+                              String &error) { return listFilaments(base, apiKey, onStart, onRow, error); });
+}
+
+// POST /api/write {"spool": id, "format": "auto"|"openspool"|"openprinttag"}
+// waits for a tag to write the spool to; {"filament": id} instead adds a new
+// spool of that filament once a tag is taken; {"wipe": true} wipes the next
+// tag and unlinks it in Spoolman; {"cancel": true} stops waiting.
+void handleWrite() {
+    if (!authorized()) return;
+    JsonDocument doc;
+    if (!readBody(doc)) return;
+    if (doc["cancel"] | false) {
+        tagwrite::cancel();
+        JsonDocument reply;
+        reply["ok"] = true;
+        sendJson(200, reply);
+        return;
+    }
+    String error = (doc["wipe"] | false) ? tagwrite::startWipe() : tagwrite::start(doc["spool"] | 0, doc["filament"] | 0, tagwrite::formatFromName(doc["format"] | "auto"));
+    if (error.length()) {
+        sendError(400, error);
+        return;
+    }
+    JsonDocument reply;
+    reply["ok"] = true;
+    tagwrite::toJson(reply["write"].to<JsonObject>());
+    sendJson(200, reply);
+}
+
 void handleRestart() {
     if (!authorized()) return;
     JsonDocument reply;
@@ -570,6 +665,9 @@ void webBegin() {
     server.on("/api/discover", HTTP_POST, handleDiscover);
     server.on("/api/discover", HTTP_GET, handleFound);
     server.on("/api/restart", HTTP_POST, handleRestart);
+    server.on("/api/spools", HTTP_GET, handleSpools);
+    server.on("/api/filaments", HTTP_GET, handleFilaments);
+    server.on("/api/write", HTTP_POST, handleWrite);
 #ifdef HAS_SCALE
     server.on("/api/scale", HTTP_POST, handleScale);
 #endif

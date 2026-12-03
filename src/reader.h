@@ -28,6 +28,12 @@ public:
     bool poll(Tag &tag);
     // Read the card on the reader again on the next poll.
     void forget() { presentLen_ = 0; }
+    // Write data into the tag poll() read last, which must still be on the
+    // reader: a Type 2 tag from page first, a Type 5 one from block first
+    // (zero-padded to whole pages/blocks). The first page/block goes last,
+    // so a write cut short leaves no valid header in front of half a
+    // message. "" when done, else what went wrong.
+    String writeTag(const Tag &tag, int first, const std::vector<uint8_t> &data);
     // The chip's power-down mode (PN532, RC522), before deep sleep.
     void powerDown() { chip_->powerDown(); }
 

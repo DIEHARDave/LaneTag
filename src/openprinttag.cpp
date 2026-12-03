@@ -32,8 +32,11 @@ constexpr int KEY_MATERIAL_ABBREVIATION = 52;
 // Meta section: offsets of the main and aux sections.
 constexpr int META_MAIN = 0;
 constexpr int META_AUX = 2;
-// Aux section: grams consumed.
+// Aux section: grams consumed; the general purpose range's user and the
+// Spoolman spool ID LaneTag keeps there.
 constexpr int AUX_CONSUMED = 0;
+constexpr int AUX_RANGE_USER = 2;
+constexpr int AUX_SPOOL_ID = 65400;
 
 constexpr int MAX_DEPTH = 8;
 
@@ -253,5 +256,6 @@ bool parseOpenPrintTag(const uint8_t *payload, size_t len, OpenPrintTag &out) {
     out.nozzleMax = intOf(main, KEY_NOZZLE_MAX);
     out.bedTemp = intOf(main, KEY_BED_MAX);
     if (!out.bedTemp) out.bedTemp = intOf(main, KEY_BED_MIN);
+    if (textOf(aux, AUX_RANGE_USER) == "spoolman") out.spoolId = intOf(aux, AUX_SPOOL_ID);
     return true;
 }

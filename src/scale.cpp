@@ -360,27 +360,6 @@ void learnZero() {
     log_i("scale: zero of %s learned", device.c_str());
 }
 
-// The Spoolman server weights go to: the active Spoolman entry, else the
-// one scans are reported to, else any Spoolman entry.
-bool spoolmanServer(String &base, String &apiKey) {
-    const PrinterConfig *active = app.config.activePrinter();
-    if (active && active->model == Model::Spoolman) {
-        base = active->baseUrl();
-        apiKey = active->apiKey;
-        return true;
-    }
-    base = spoolmanBase(app.config.spoolmanReport);
-    apiKey = "";
-    if (base.length()) return true;
-    for (const PrinterConfig &p : app.config.printers) {
-        if (p.model != Model::Spoolman) continue;
-        base = p.baseUrl();
-        apiKey = p.apiKey;
-        return true;
-    }
-    return false;
-}
-
 // The last scan's spool: what the printer, the tag or Spoolman's tag
 // scanning said, else Spoolman's tag links for its UID.
 int lastSpool(const String &base, const String &apiKey, String &error) {
@@ -400,7 +379,7 @@ String sendGrams(int weight, uint32_t moves) {
     sent.moves = moves;
     sent.ok = false;
     String base, apiKey, error;
-    if (!spoolmanServer(base, apiKey)) {
+    if (!app.spoolmanServer(base, apiKey)) {
         error = "No Spoolman to send the weight to: set Settings > Spoolman tag scanning, or add a Spoolman entry";
     } else {
         int spool = lastSpool(base, apiKey, error);

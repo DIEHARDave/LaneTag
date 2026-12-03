@@ -10,6 +10,7 @@
 
 #include "app.h"
 #include "splash_logo.h"
+#include "tag_write.h"
 #include "version.h"
 
 // The CYD's screen: HSPI, backlight on GPIO 21. The Waveshare
@@ -270,6 +271,8 @@ constexpr uint32_t DRAW_INTERVAL = 200;
 constexpr uint32_t TOUCH_REPEAT = 250;
 constexpr uint8_t BRIGHTNESS = 200;
 constexpr uint32_t SPLASH_SHOWN = 3000;
+// The Write tag picker closes after this long untouched.
+constexpr uint32_t PICKER_IDLE = 2 * 60 * 1000;
 // A filament name too long for its line scrolls: still for a moment, then
 // one pixel per step, round with a gap.
 constexpr uint32_t SCROLL_PAUSE = 2000, SCROLL_STEP = 40;
@@ -466,7 +469,24 @@ void Tft::drawScroll() {
 void Tft::touched(int x, int y) {
     Screen screen = current();
     if (screen == Screen::Setup) return;
+    if (screen == Screen::Picker) {
+        pickerTouched(x, y);
+        return;
+    }
     Config &config = app.config;
+    if (y < header_ && writeX_ >= 0 && x >= writeX_ - 4) {
+        openPicker(false);
+        return;
+    }
+    // The bar over the bottom row (a tag write's prompt or result): a tap
+    // stops a write still waiting for its tag, and never picks a slot.
+    if (app.voiceShown && y >= footer_) {
+        if (tagwrite::waiting()) {
+            tagwrite::cancel();
+            app.feedback.play(Signal::Failure);
+        }
+        return;
+    }
     if (y < header_) {
         // The next printer.
         if (config.printers.size() < 2) return;
@@ -504,6 +524,7 @@ void Tft::touched(int x, int y) {
 
 Tft::Screen Tft::current() const {
     if (app.apMode) return Screen::Setup;
+    if (picking_) return Screen::Picker;
     if (scanShown()) return Screen::Scan;
     if (!app.reader.connected()) return Screen::NoReader;
     return Screen::Idle;
@@ -513,6 +534,9 @@ String Tft::contents(Screen screen) const {
     String s = String((int)screen) + "|" + address();
     if (app.voiceShown) s += "|voice " + app.voiceText;
     if (screen == Screen::Setup) return s + "|" + app.apName + "|" + app.wifiError;
+    if (screen == Screen::Picker)
+        return s + "|" + String(picker_.filaments()) + String(pickLoading_) + "|" + picker_.material() + "|" +
+               picker_.brand() + "|" + String(pickTop_) + "/" + String(picker_.count()) + "|" + pickError_;
     const PrinterConfig *printer = app.config.activePrinter();
     if (printer) s += "|" + printer->name + "|" + String(printer->model == Model::Creator5) + String(printer->slot);
     s += "|" + String(app.config.printers.size());
@@ -533,6 +557,8 @@ void Tft::draw(bool force) {
         force = true;
     }
     lastDraw_ = millis();
+    // The picker gives way to a new scan, and closes when left alone.
+    if (picking_ && (app.last.id != pickScan_ || millis() - lastTouch_ > PICKER_IDLE)) closePicker();
     Screen screen = current();
     String now = contents(screen);
     if (!force && now == shown_) {
@@ -552,13 +578,14 @@ void Tft::draw(bool force) {
     case Screen::NoReader: drawNoReader(); break;
     case Screen::Idle: drawIdle(); break;
     case Screen::Scan: drawScan(); break;
+    case Screen::Picker: drawPicker(); break;
     }
-    if (screen != Screen::Setup) {
+    if (screen != Screen::Setup && screen != Screen::Picker) {
         drawHeader();
         // A short screen needs the slot row's room for a scan's status.
         if (!compact_ || screen != Screen::Scan) drawSlots();
     }
-    if (app.voiceShown) drawVoice();
+    if (app.voiceShown && screen != Screen::Picker) drawVoice();
     lcd_->endWrite();
 }
 
@@ -569,7 +596,8 @@ void Tft::drawVoice() {
     lcd.fillRect(0, footer_ - 1, w_, h_ - footer_ + 1, BG);
     lcd.fillRoundRect(x, y + 4, w, h, 6, ACCENT);
     lcd.setTextColor(TEXT, ACCENT);
-    const String &text = app.voiceText;
+    String text = app.voiceText;
+    if (touch_ && tagwrite::waiting()) text += " - tap: cancel";
     lcd.setFont(BODY_BOLD);
     if (lcd.textWidth(text.c_str()) > w - 12) lcd.setFont(SMALL);
     String shown = fit(lcd, text, w - 12);
@@ -586,6 +614,17 @@ void Tft::drawHeader() {
     String ip = address();
     int ipWidth = lcd.textWidth(ip.c_str());
     lcd.drawString(ip.c_str(), w_ - 8 - corner_ - ipWidth, 13 + dy);
+    // Touch screens: Write tag, left of the address.
+    writeX_ = -1;
+    if (touch_ && !app.apMode) {
+        const char *label = "Write";
+        int bw = lcd.textWidth(label) + 16, bh = header_ - 14;
+        writeX_ = w_ - 8 - corner_ - ipWidth - 10 - bw;
+        lcd.fillRoundRect(writeX_, 7, bw, bh, 6, ACCENT);
+        lcd.setTextColor(TEXT, ACCENT);
+        lcd.drawString(label, writeX_ + 8, 7 + (bh - lcd.fontHeight()) / 2);
+        ipWidth += bw + 10;
+    }
     const PrinterConfig *printer = app.config.activePrinter();
     lcd.setFont(tiny_ ? BODY_BOLD : TITLE);
     lcd.setTextColor(printer ? TEXT : WARN, PANEL);
@@ -806,6 +845,166 @@ void Tft::drawScan() {
     }
     lcd.setTextColor(!last.ok ? BAD : status.startsWith("Sending") ? MUTED : GOOD, BG);
     wrap(status, 10, sy + ss + (tiny_ ? 6 : compact_ ? 8 : 10), w_ - 20, tiny_ ? 2 : 3);
+}
+
+// --- Write tag picker --------------------------------------------------------
+//
+//   < Back      Spools <>             [Wipe]   3/21
+//   [Material: PLA          ] [Brand: SUNLU      ]
+//   o #50 SUNLU PLA Grass Green          544 g  [^]
+//   o #49 ...                                   [v]
+
+void Tft::openPicker(bool filaments) {
+    picking_ = true;
+    pickLoading_ = true;
+    pickTop_ = 0;
+    pickError_ = "";
+    pickScan_ = app.last.id;
+    draw(true);     // "Loading" while Spoolman answers
+    pickError_ = picker_.load(filaments);
+    pickLoading_ = false;
+    lastTouch_ = millis();
+    draw(true);
+}
+
+void Tft::closePicker() {
+    picking_ = false;
+    picker_.clear();    // the list's memory back
+    pickError_ = "";
+}
+
+void Tft::pickerTouched(int x, int y) {
+    if (pickLoading_) return;
+    if (y < pickTopH()) {
+        if (x < 90 + corner_) {
+            closePicker();
+        } else if (x >= pickWipeX() - 4 && x < pickWipeX() + pickWipeW() + 4) {
+            tagwrite::startWipe();
+            closePicker();
+        } else if (x < pickWipeX()) {
+            openPicker(!picker_.filaments());
+        }
+        return;
+    }
+    if (!picker_.loaded()) return;
+    if (y < pickListY()) {
+        if (x < w_ / 2) picker_.nextMaterial();
+        else picker_.nextBrand();
+        pickTop_ = 0;
+        return;
+    }
+    int rows = pickRows();
+    if (x >= pickPageX()) {
+        bool up = y < pickListY() + rows * pickRowH() / 2;
+        if (up) pickTop_ = max(0, pickTop_ - rows);
+        else if (pickTop_ + rows < picker_.count()) pickTop_ += rows;
+        return;
+    }
+    int index = pickTop_ + (y - pickListY()) / pickRowH();
+    if (index >= picker_.count() || (y - pickListY()) / pickRowH() >= rows) return;
+    const PickItem &item = picker_.item(index);
+    String error = picker_.filaments() ? tagwrite::start(0, item.id, tagwrite::Format::Auto)
+                                       : tagwrite::start(item.id, 0, tagwrite::Format::Auto);
+    if (error.length()) {
+        pickError_ = error;
+        app.feedback.play(Signal::Failure);
+        return;
+    }
+    closePicker();
+}
+
+void Tft::drawPicker() {
+    auto &lcd = *lcd_;
+    const int top = pickTopH(), mx = 8 + corner_;
+    // Top bar: back, list (tap for the other one), page.
+    lcd.fillRect(0, 0, w_, top, PANEL);
+    lcd.setFont(BODY_BOLD);
+    lcd.setTextColor(TEXT, PANEL);
+    int ty = (top - lcd.fontHeight()) / 2;
+    lcd.drawString("< Back", mx, ty);
+    String title = picker_.filaments() ? "Filaments" : "Spools";
+    lcd.setTextColor(ACCENT, PANEL);
+    lcd.drawString(title.c_str(), 96 + corner_, ty);
+    // A small swap mark: tap the title for the other list.
+    int sx = 96 + corner_ + lcd.textWidth(title.c_str()) + 8, sy = top / 2;
+    lcd.fillTriangle(sx, sy - 2, sx + 8, sy - 2, sx + 4, sy - 7, MUTED);
+    lcd.fillTriangle(sx, sy + 2, sx + 8, sy + 2, sx + 4, sy + 7, MUTED);
+    // Wipe: the next tag held up is emptied and unlinked.
+    int wx = pickWipeX(), bh = top - 14;
+    lcd.fillRoundRect(wx, 7, pickWipeW(), bh, 6, BAD);
+    lcd.setTextColor(TEXT, BAD);
+    lcd.drawString("Wipe", wx + (pickWipeW() - lcd.textWidth("Wipe")) / 2, 7 + (bh - lcd.fontHeight()) / 2);
+    lcd.setFont(SMALL);
+    lcd.setTextColor(MUTED, PANEL);
+    int rows = pickRows(), count = picker_.count();
+    if (picker_.loaded() && count) {
+        String page = String(pickTop_ / rows + 1) + "/" + String((count + rows - 1) / rows);
+        lcd.drawString(page.c_str(), w_ - 8 - corner_ - lcd.textWidth(page.c_str()), (top - lcd.fontHeight()) / 2);
+    }
+    if (pickLoading_ || !picker_.loaded() || pickError_.length()) {
+        lcd.setFont(BODY);
+        lcd.setTextColor(pickLoading_ ? MUTED : BAD, BG);
+        wrap(pickLoading_ ? String("Loading from Spoolman...") : pickError_, mx, top + 12, w_ - 2 * mx, 4);
+        if (pickLoading_ || !picker_.loaded()) return;
+    }
+
+    // Filters.
+    const int fy = top + 3, fh = pickFilterH() - 6, fw = (w_ - 2 * corner_) / 2 - 6;
+    lcd.setFont(SMALL);
+    String filters[2] = {"Material: " + (picker_.material().length() ? picker_.material() : String("all")),
+                         "Brand: " + (picker_.brand().length() ? picker_.brand() : String("all"))};
+    for (int i = 0; i < 2; i++) {
+        int fx = corner_ + 4 + i * (fw + 4);
+        bool on = i == 0 ? picker_.material().length() : picker_.brand().length();
+        uint32_t fill = on ? ACCENT : PANEL;
+        lcd.fillRoundRect(fx, fy, fw, fh, 6, fill);
+        lcd.setTextColor(TEXT, fill);
+        lcd.drawString(fit(lcd, filters[i], fw - 12).c_str(), fx + 6, fy + (fh - lcd.fontHeight()) / 2);
+    }
+
+    // The list, and the page buttons beside it.
+    const int ly = pickListY(), rh = pickRowH(), px = pickPageX();
+    if (pickError_.length()) return;
+    if (!count) {
+        lcd.setFont(BODY);
+        lcd.setTextColor(MUTED, BG);
+        lcd.drawString(picker_.filaments() ? "No filaments" : "No spools", mx, ly + 10);
+        return;
+    }
+    for (int r = 0; r < rows && pickTop_ + r < count; r++) {
+        const PickItem &item = picker_.item(pickTop_ + r);
+        int y = ly + r * rh;
+        if (r) lcd.drawFastHLine(mx, y, px - mx - 4, LINE);
+        int cy = y + rh / 2;
+        if (item.color >= 0) lcd.fillCircle(mx + 8, cy, 8, (uint32_t)item.color);
+        lcd.drawCircle(mx + 8, cy, 8, LINE);
+        // Right: grams left, or "new" for a filament nothing is tagged for.
+        String right = picker_.filaments() ? (item.unused ? String("no spool") : String(""))
+                                           : item.remaining >= 0 ? String(item.remaining) + " g" : String("");
+        lcd.setFont(SMALL);
+        int rw = right.length() ? lcd.textWidth(right.c_str()) + 6 : 0;
+        if (rw) {
+            lcd.setTextColor(picker_.filaments() ? GOOD : MUTED, BG);
+            lcd.drawString(right.c_str(), px - 6 - rw + 6, cy - lcd.fontHeight() / 2);
+        }
+        String title = picker_.shortTitle(item);
+        String name = picker_.filaments() ? title : "#" + String(item.id) + " " + title;
+        lcd.setFont(BODY);
+        lcd.setTextColor(TEXT, BG);
+        int nx = mx + 24;
+        lcd.drawString(fit(lcd, name, px - 8 - rw - nx).c_str(), nx, cy - lcd.fontHeight() / 2);
+    }
+    int half = rows * rh / 2;
+    for (int i = 0; i < 2; i++) {
+        int by = ly + i * half + 2;
+        bool can = i == 0 ? pickTop_ > 0 : pickTop_ + rows < count;
+        uint32_t fill = can ? PANEL : BG;
+        lcd.fillRoundRect(px, by, 40, half - 4, 6, fill);
+        int cx = px + 20, cy = by + (half - 4) / 2;
+        uint32_t mark = can ? TEXT : LINE;
+        if (i == 0) lcd.fillTriangle(cx - 9, cy + 5, cx + 9, cy + 5, cx, cy - 6, mark);
+        else lcd.fillTriangle(cx - 9, cy - 5, cx + 9, cy - 5, cx, cy + 6, mark);
+    }
 }
 
 int Tft::wrap(const String &text, int x, int y, int width, int maxLines) {

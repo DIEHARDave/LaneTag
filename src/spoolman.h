@@ -10,9 +10,12 @@
 // used and kept in step too.
 #pragma once
 
+#include <functional>
+
 #include "config.h"
 #include "printers.h"
 #include "tag.h"
+#include "tag_image.h"
 
 PrinterReply spoolmanScan(const PrinterConfig &server, const Tag &tag, const Filament &f, const String &readerName);
 
@@ -44,3 +47,41 @@ struct Measured {
 Measured measureSpool(const String &base, const String &apiKey, int spoolId, int grossGrams);
 // Whether Spoolman answers, as a one-slot list for the page.
 SlotList spoolmanStatus(const PrinterConfig &server);
+// The spools that are not archived, for picking one to write to a tag:
+// [{id, title, color ("RRGGBB" or ""), remaining (g), location, filament,
+// material, vendor}].
+// One row at a time, read straight from Spoolman's reply, so a long list
+// needs no more memory than a short one. onStart runs once Spoolman
+// answers, before the first row; false stops.
+bool listSpools(const String &base, const String &apiKey, const std::function<bool()> &onStart,
+                const std::function<void(JsonObjectConst)> &onRow, String &error);
+// Every filament, for adding a spool of it: [{id, title, color, material,
+// vendor}].
+// One row at a time, like listSpools.
+bool listFilaments(const String &base, const String &apiKey, const std::function<bool()> &onStart,
+                   const std::function<void(JsonObjectConst)> &onRow, String &error);
+// A filament, as a tag of a new spool of it describes it (spoolId 0).
+bool fetchFilament(const String &base, const String &apiKey, int filamentId, SpoolData &spool, String &title,
+                   String &error);
+// A new spool of a filament, full, with the filament's weights (from
+// fetchFilament); its ID, or 0.
+int createSpool(const String &base, const String &apiKey, int filamentId, const SpoolData &weights, String &error);
+bool deleteSpool(const String &base, const String &apiKey, int spoolId, String &error);
+// One spool, as a tag describes it; title is Spoolman's name for it.
+bool fetchSpool(const String &base, const String &apiKey, int spoolId, SpoolData &spool, String &title,
+                String &error);
+// Unlink a tag everywhere Spoolman knows it: its own tag links on spools
+// and filaments, and the Card UIDs / nfc_id fields. unlinked lists what it
+// came off ("" for nothing).
+bool unlinkTag(const String &base, const String &apiKey, const String &tagUid, String &unlinked, String &error);
+// A Spoolman list read one element at a time (a list of 100+ spools does
+// not fit a small board's memory at once): onCount gets X-Total-Count (0
+// when missing) and returns false to stop; onItem gets each element through
+// filter, which must be for one element (an object, not an array).
+bool eachItem(const String &base, const String &apiKey, const String &path, const JsonDocument &filter,
+              const std::function<bool(int)> &onCount, const std::function<void(JsonVariantConst)> &onItem,
+              String &error);
+// The name Spoolman's list shows for a filament (vendor, material, name),
+// and its first color ("RRGGBB" or "").
+String spoolmanFilamentTitle(JsonVariantConst filament, const String &fallback);
+String spoolmanFilamentColor(JsonVariantConst filament);

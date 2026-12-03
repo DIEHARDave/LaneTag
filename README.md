@@ -670,6 +670,49 @@ Spoolman resolves a scan through the tags linked in Spoolman itself. A
 spools once at a Spoolman entry is enough for the browser to know them
 afterwards.
 
+### Writing Spoolman spools to tags (experimental)
+
+The **Write tag** tab lists the spools in your Spoolman (the active
+Spoolman entry, else the address under **Settings > Spoolman tag
+scanning**, else any Spoolman entry). Pick one, then hold a tag to the
+reader within a minute (touch screens have the same list under
+**Write** in the header; see the CYD section). Switch **List** to **Filaments** to tag a spool
+Spoolman does not have yet: filaments without an active spool come first,
+and picking one adds a new spool of it once a tag has been accepted (if
+the write then fails, that spool is removed again).
+
+* **NTAG213/215/216** (and other NFC Forum Type 2 tags) get
+  [OpenSpool](https://openspool.io) JSON with the spool's material, color,
+  brand, temperatures, weight, diameter and its Spoolman `spool_id`, so
+  every LaneTag method finds the spool in Spoolman. An NTAG213 holds only
+  144 bytes: the optional fields are left out, least useful first, and
+  with a long brand name the spool ID too (the page says what was left
+  out). NTAG215 tags have room for everything.
+* **ISO 15693 tags** (ICODE SLIX2) get [OpenPrintTag](https://openprinttag.org),
+  filling the tag as the spec recommends: material, brand, name, color,
+  temperatures, density, diameter, full and empty weights in the main
+  section, the used weight and the spool ID (general purpose range, user
+  `spoolman`, key 65400) in the aux section. Writing these needs a PN5180
+  reader. The format menu can also put OpenSpool on them.
+
+**Wipe a tag** (on the touch screens: **Wipe** at the top of the list)
+waits for a tag, writes an empty NDEF message over it and zeros the rest
+of its data area (the capability container stays, nothing is locked),
+then unlinks its UID everywhere in Spoolman: Spoolman's own tag links on
+spools and filaments, and the Card UIDs / `nfc_id` fields. The spool itself
+stays. Vendor tags and locked tags keep their data; they are only
+unlinked.
+
+Only blank tags and tags that already hold OpenSpool, OpenPrintTag or a
+Spoolman link are written. MIFARE Classic tags (Bambu Lab, Creality,
+Snapmaker), Type 4 tags, tags with other vendors' data and read-only or
+locked tags are refused, and the spool keeps waiting for another tag. Type 2
+tags must be NDEF formatted (new NTAGs are); the reader never writes
+their one-time capability container. Nothing is locked after writing.
+
+Tested on a PC against LaneTag's and LaneTag for Klipper's decoders
+(`tools/tagwrite`); not yet written to a real tag.
+
 ### Weighing spools on a scale (experimental)
 
 Every build except `esp32-c5`, `esp32-c5-lcd`, `esp32-c6`, `esp32-c6-lcd`
@@ -811,6 +854,16 @@ shows:
 * at the bottom, the reader's fixed slot: **tap Ask, 1-4 (T0-T3 on the
   Creator 5)** to change it; the same setting as the BOOT button and **Slot
   for this reader**, saved at once
+* **Write** in the header opens the tag writer (see [Writing Spoolman spools
+  to tags](#writing-spoolman-spools-to-tags-experimental)): Spoolman's spools,
+  five to a page with ▲/▼, each with its color, ID, name and grams left.
+  **Material** and **Brand** step through the materials and brands in the
+  list (tap again for the next, until **all**). Tap **Spools** at the top to
+  switch to **Filaments** for a new spool (those with no spool yet first),
+  **Wipe** to wipe and unlink the next tag held up, **< Back** to leave. Tap a spool and hold a tag to the reader; tap the bar
+  at the bottom to cancel. The picker closes after two minutes untouched or
+  when a tag is scanned. The ESP32-C6-Touch-LCD-1.47 has the same picker,
+  four rows to a page.
 
 The backlight turns off after **Screen off after** minutes without a
 change; a touch wakes it (that touch does nothing else).
@@ -919,6 +972,9 @@ active buzzer.
 | Simple text (`PLA:FF0000`, JSON) | yes | yes |
 | OpenPrintTag (ISO 15693) | yes, with a PN5180 (the PN532 and RC522 cannot read ISO 15693) | yes |
 
+The reader also writes OpenSpool and OpenPrintTag tags for Spoolman spools;
+see [Writing Spoolman spools to tags](#writing-spoolman-spools-to-tags-experimental).
+
 The reader's OpenTag3D and TigerTag decoders are ported from LaneTag for Klipper but
 have not been tried with real tags yet; reports either way are welcome.
 
@@ -950,7 +1006,12 @@ The page uses a small JSON API, also usable from scripts: `GET /api/status`
 `POST /api/test`, `POST /api/rescan`, `GET /api/networks`,
 `POST /api/discover` (start a printer search) and `GET /api/discover` (its
 progress and the printers found so far),
-`POST /api/restart`, `POST /update` (firmware upload), and `POST /api/ota
+`POST /api/restart`, `GET /api/spools` and `GET /api/filaments` (Spoolman's spools and filaments), `POST /api/write
+{"spool": id, "format": "auto"|"openspool"|"openprinttag"}` (write the
+spool to the next tag; `{"filament": id}` adds a new spool of that
+filament when the tag is written; `{"wipe": true}` wipes the next tag
+and unlinks it in Spoolman; `{"cancel": true}` stops waiting; progress in the
+`write` object of `/api/status`), `POST /update` (firmware upload), and `POST /api/ota
 {"url": release file, "sha256": hex}` (install a release from GitHub) with
 `GET /api/ota` (its progress). Builds with the scale (see above) add `POST /api/scale
 {"send": true}` (send the weight on the pan for the last scan),

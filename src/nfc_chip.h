@@ -38,6 +38,12 @@ public:
     virtual int exchange(const uint8_t *data, size_t len, uint8_t *out, size_t expect,
                          uint32_t timeoutMs = 1000) = 0;
     virtual void release() = 0;
+    // A write the card answers with a 4 bit ACK (NTAG WRITE: {0xA2, page,
+    // 4 bytes}); true on ACK. The PN532 checks the ACK itself.
+    virtual bool writeAcked(const uint8_t *data, size_t len) {
+        uint8_t out[4];
+        return exchange(data, len, out, sizeof(out)) >= 0;
+    }
     // Failed commands in a row; the caller re-inits the chip after a few.
     virtual int failures() const = 0;
     // Into the chip's power-down mode (before deep sleep); init() wakes it.

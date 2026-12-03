@@ -315,6 +315,17 @@ int Pn5180::exchange(const uint8_t *data, size_t len, uint8_t *out, size_t expec
     return count;
 }
 
+bool Pn5180::writeAcked(const uint8_t *data, size_t len) {
+    if (!ok_ || rf_ != Rf::Iso14443A || isoDep_.active()) return false;
+    // CRC goes out with the command; the 4 bit ACK (0xA) has none.
+    orRegister(CRC_TX_CONFIG, 0x01);
+    andRegister(CRC_RX_CONFIG, 0xFFFFFFFE);
+    crc_ = -1;
+    uint8_t resp[4], rxBits = 0;
+    int n = transceive(data, len, resp, sizeof(resp), CARD_TIMEOUT_MS, 0, &rxBits);
+    return n == 1 && rxBits == 4 && (resp[0] & 0x0F) == 0x0A;
+}
+
 void Pn5180::release() {
     if (!ok_ || rf_ != Rf::Iso14443A) return;
     if (isoDep_.active()) {

@@ -301,6 +301,18 @@ int Rc522::exchange(const uint8_t *data, size_t len, uint8_t *out, size_t expect
     return transceiveCrc(data, len, out, expect);
 }
 
+bool Rc522::writeAcked(const uint8_t *data, size_t len) {
+    if (!ok_ || isoDep_.active()) return false;
+    uint8_t frame[FIFO_SIZE];
+    if (len + 2 > sizeof(frame)) return false;
+    memcpy(frame, data, len);
+    crcA(data, len, frame + len);
+    // The ACK is 4 bits (0xA) without CRC; anything else is a NAK.
+    uint8_t resp[4], rxBits = 0;
+    int n = transceive(CMD_TRANSCEIVE, frame, len + 2, resp, sizeof(resp), 0, &rxBits);
+    return n == 1 && rxBits == 4 && (resp[0] & 0x0F) == 0x0A;
+}
+
 void Rc522::release() {
     if (!ok_) return;
     uint8_t resp[4];
