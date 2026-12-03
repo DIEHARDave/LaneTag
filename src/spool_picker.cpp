@@ -142,6 +142,42 @@ String SpoolPicker::next(const String &current, bool brand) const {
     return "";
 }
 
+namespace {
+
+// text without phrase where it stands as whole words (any case).
+String without(const String &text, const String &phrase) {
+    if (!phrase.length()) return text;
+    String lower = text, find = phrase;
+    lower.toLowerCase();
+    find.toLowerCase();
+    int at = 0;
+    while ((at = lower.indexOf(find, at)) >= 0) {
+        int end = at + find.length();
+        bool startsWord = at == 0 || lower[at - 1] == ' ';
+        bool endsWord = end == (int)lower.length() || lower[end] == ' ';
+        if (startsWord && endsWord) {
+            // The phrase and one space next to it.
+            int from = at, to = end;
+            if (to < (int)lower.length()) to++;
+            else if (from > 0) from--;
+            String cut = text.substring(0, from) + text.substring(to);
+            return without(cut, phrase);
+        }
+        at = end;
+    }
+    return text;
+}
+
+}  // namespace
+
+String SpoolPicker::shortTitle(const PickItem &item) const {
+    String title = item.title;
+    if (brand_.length()) title = without(title, brand_);
+    if (material_.length()) title = without(title, material_);
+    title.trim();
+    return title.length() ? title : item.title;
+}
+
 void SpoolPicker::nextMaterial() {
     material_ = next(material_, false);
     brand_ = "";

@@ -987,7 +987,8 @@ void Tft::drawPicker() {
             lcd.setTextColor(picker_.filaments() ? GOOD : MUTED, BG);
             lcd.drawString(right.c_str(), px - 6 - rw + 6, cy - lcd.fontHeight() / 2);
         }
-        String name = picker_.filaments() ? item.title : "#" + String(item.id) + " " + item.title;
+        String title = picker_.shortTitle(item);
+        String name = picker_.filaments() ? title : "#" + String(item.id) + " " + title;
         lcd.setFont(BODY);
         lcd.setTextColor(TEXT, BG);
         int nx = mx + 24;

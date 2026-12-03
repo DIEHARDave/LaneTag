@@ -33,6 +33,9 @@ public:
     // The items that pass the filters.
     int count() const { return shown_.size(); }
     const PickItem &item(int index) const { return items_[shown_[index]]; }
+    // An item's title without the chosen material and brand, which every
+    // row shown has: what is left (the color, mostly) fits the screen.
+    String shortTitle(const PickItem &item) const;
 
 private:
     void filter();
