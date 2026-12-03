@@ -7,7 +7,7 @@
 // nutrition scales, "CA" scales such as Futula and AccuWeight, AiLink/Elink
 // scales); see scale_frames.h. Every notifying characteristic is listened
 // to, and each frame goes to whichever decoder knows it. Firmware built with
-// HAS_SCALE only (NimBLE): the LaneTag Station Scale builds.
+// HAS_SCALE only (NimBLE): the LaneTag Scale builds.
 #pragma once
 
 #include <Arduino.h>

@@ -664,9 +664,9 @@ Spoolman resolves a scan through the tags linked in Spoolman itself. A
 spools once at a Spoolman entry is enough for the browser to know them
 afterwards.
 
-### LaneTag Station Scale: weighing spools (experimental)
+### LaneTag Scale: weighing spools (experimental)
 
-The `esp32-c3-scale` build is the **LaneTag Station Scale**: the same reader,
+The `esp32-c3-scale` build is the **LaneTag Scale**: the same reader,
 plus a Bluetooth kitchen scale that weighs the scanned spool and sends the
 weight to Spoolman. It reads the scale families
 [SpoolKid](https://github.com/marko-p/SpoolKid) reads:
