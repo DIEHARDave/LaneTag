@@ -303,6 +303,19 @@ void handleRescan() {
     sendJson(200, reply);
 }
 
+// Forget the last scan: the page and screen go back to "Waiting for a tag".
+// A printer still asking for its slot is told to stop.
+void handleClear() {
+    if (!authorized()) return;
+    ScanRecord &last = app.last;
+    if (last.waiting && last.printer >= 0 && last.printer < (int)app.config.printers.size())
+        cancelPrompt(app.config.printers[last.printer]);
+    last = ScanRecord();
+    JsonDocument reply;
+    reply["ok"] = true;
+    sendJson(200, reply);
+}
+
 void handleNetworks() {
     if (!authorized()) return;
     int count = WiFi.scanNetworks();
@@ -661,6 +674,7 @@ void webBegin() {
     server.on("/api/cancel", HTTP_POST, handleCancel);
     server.on("/api/test", HTTP_POST, handleTest);
     server.on("/api/rescan", HTTP_POST, handleRescan);
+    server.on("/api/clear", HTTP_POST, handleClear);
     server.on("/api/networks", HTTP_GET, handleNetworks);
     server.on("/api/discover", HTTP_POST, handleDiscover);
     server.on("/api/discover", HTTP_GET, handleFound);

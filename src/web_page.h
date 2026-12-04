@@ -103,6 +103,7 @@ input,select{width:100%;padding:8px 10px;border:1px solid var(--line);border-rad
       <button class="btn hidden" id="resend">Send to printer again</button>
       <button class="btn hidden" id="cancel">Cancel</button>
       <button class="btn" id="rescan">Read the tag again</button>
+      <button class="btn hidden" id="clearScan">Clear</button>
     </div>
   </div>
   <div class="card hidden" id="scaleCard">
@@ -433,6 +434,7 @@ function renderScan() {
   const p = status.printers[status.active];
   $("resend").classList.toggle("hidden", !(s && p && p.method === "ff_nfc"));
   $("cancel").classList.toggle("hidden", !(s && s.waiting));
+  $("clearScan").classList.toggle("hidden", !s);
 }
 
 function renderSlots() {
@@ -701,6 +703,7 @@ $("resend").onclick = async () => {
 };
 $("cancel").onclick = async () => { await api("/api/cancel", {printer: status.active}); refresh(); };
 $("rescan").onclick = () => api("/api/rescan", {});
+$("clearScan").onclick = async () => { await api("/api/clear", {}); refresh(); };
 
 // --- Printers ---------------------------------------------------------------
 function slotName(p, n) {

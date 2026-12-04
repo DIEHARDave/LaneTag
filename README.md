@@ -520,7 +520,8 @@ The **Scan** tab shows the last tag: its color, what it decoded to and what
 the printer did, plus the target printer's slots. After a whole read the
 reader rests for 3 seconds, so the spool read again as it is lifted off or
 put back cannot replace a good scan (**Read the tag again** on the page
-skips the wait).
+skips the wait). **Clear** forgets the last scan, so the page and screen go
+back to waiting for a tag; a printer still asking for the slot is told to stop.
 
 * **LaneTag for Klipper plugin:** the printer's screen asks which slot the spool goes
   in, just like with a USB reader. Tap a slot there, insert the filament
@@ -1006,7 +1007,7 @@ The page uses a small JSON API, also usable from scripts: `GET /api/status`
 {"printer": n}`, `GET /api/slots?printer=n`, `POST /api/assign
 {"printer": n, "slot": s}`, `POST /api/fixed_slot {"printer": n, "slot": s}`
 (0: ask), `POST /api/resend`, `POST /api/cancel`,
-`POST /api/test`, `POST /api/rescan`, `GET /api/networks`,
+`POST /api/test`, `POST /api/rescan`, `POST /api/clear`, `GET /api/networks`,
 `POST /api/discover` (start a printer search) and `GET /api/discover` (its
 progress and the printers found so far),
 `POST /api/restart`, `GET /api/spools` and `GET /api/filaments` (Spoolman's spools and filaments), `POST /api/write
