@@ -341,8 +341,8 @@ void identifyMoonraker(const String &host) {
     int extruders = 0;
     for (JsonVariantConst o : objects["result"]["objects"].as<JsonArrayConst>()) {
         String name = o.as<String>();
-        // LaneTag for Klipper was zmod_nfc on Zmod before.
-        if (name == "ff_nfc" || name == "zmod_nfc") ffNfc = true;
+        // LaneTag for Klipper: lanetag_klipper from its 0.12, ff_nfc before, zmod_nfc on Zmod before that.
+        if (name == "lanetag_klipper" || name == "ff_nfc" || name == "zmod_nfc") ffNfc = true;
         // flsun_nfc: the T1 plugin before LaneTag for Klipper, same endpoints.
         if (name == "flsun_nfc") flsunNfc = true;
         if (name == "zmod" || name == "zmod_color" || name == "zmod_ifs" || name == "zmod_nfc") zmod = true;

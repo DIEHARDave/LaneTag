@@ -261,9 +261,11 @@ String moonrakerFailure(const HttpResult &result, const JsonDocument &doc) {
 
 const char *const NO_FF_NFC = "LaneTag for Klipper is not installed on the printer, or too old for network readers";
 
-// The plugin's name in Moonraker's paths: LaneTag for Klipper, or zmod_nfc on Zmod
-// printers not moved to LaneTag for Klipper yet. Whichever answered is kept per printer.
-const char *const NFC_PLUGINS[] = {"ff_nfc", "zmod_nfc"};
+// The plugin's name in Moonraker's paths: LaneTag for Klipper (lanetag_klipper from its 0.12,
+// ff_nfc before; 0.12 still answers ff_nfc too), or zmod_nfc on Zmod printers not moved to
+// LaneTag for Klipper yet. Whichever answered is kept per printer.
+const char *const NFC_PLUGINS[] = {"lanetag_klipper", "ff_nfc", "zmod_nfc"};
+const int NFC_PLUGIN_COUNT = sizeof(NFC_PLUGINS) / sizeof(NFC_PLUGINS[0]);
 std::map<String, int> nfcPluginOf;
 
 // A call to one of the plugin's endpoints ("scan", "info", ...); sets
@@ -272,8 +274,8 @@ HttpResult nfcCall(const PrinterConfig &printer, const String &endpoint, const c
                    const String &body, String &plugin) {
     int first = nfcPluginOf.count(printer.host) ? nfcPluginOf[printer.host] : 0;
     HttpResult result;
-    for (int i = 0; i < 2; i++) {
-        int index = (first + i) % 2;
+    for (int i = 0; i < NFC_PLUGIN_COUNT; i++) {
+        int index = (first + i) % NFC_PLUGIN_COUNT;
         plugin = NFC_PLUGINS[index];
         result = moonraker(printer, "/printer/" + plugin + "/" + endpoint, method, body);
         if (result.code != 404) {
@@ -352,7 +354,7 @@ PrinterReply ffNfcScan(const PrinterConfig &printer, const Tag &tag, const Strin
         return reply;
     }
     // Decoding and the Spoolman lookup run in the background on the
-    // printer; the outcome shows up in printer.ff_nfc.remote.
+    // printer; the outcome shows up in printer.lanetag_klipper.remote (printer.ff_nfc before 0.12).
     String id = accepted["id"] | "";
     uint32_t deadline = millis() + SCAN_TIMEOUT;
     while ((int32_t)(millis() - deadline) < 0) {
@@ -484,7 +486,8 @@ String laneDataProducer(const PrinterConfig &printer, JsonObjectConst lanes, int
     for (JsonPairConst entry : lanes) {
         if (entry.value()["lane"].as<String>() != lane) continue;
         String writer = entry.value()["writer"] | "";
-        if (writer.length() && writer != "lanetag" && writer != "ff_nfc") return writer;
+        if (writer.length() && writer != "lanetag" && writer != "lanetag_klipper" && writer != "ff_nfc")
+            return writer;
     }
     return "";
 }
@@ -527,8 +530,10 @@ String writeLaneData(const PrinterConfig &printer, int index, const Tag &tag, co
     else out.remove("nozzle_temp");
     if (f.bedTemp) out["bed_temp"] = f.bedTemp;
     else out.remove("bed_temp");
-    out["ff_nfc_name"] = f.title();
-    out["ff_nfc_uid"] = tag.uidHex();
+    // LaneTag for Klipper 0.12 keys; the ff_nfc_* keys of older versions go.
+    out.remove("ff_nfc_name"), out.remove("ff_nfc_uid");
+    out["lanetag_name"] = f.title();
+    out["lanetag_uid"] = tag.uidHex();
     String body;
     serializeJson(doc, body);
     HttpResult result = moonraker(printer, "/server/database/item", "POST", body);
