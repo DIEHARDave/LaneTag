@@ -560,7 +560,8 @@ void handleFilaments() {
                               String &error) { return listFilaments(base, apiKey, onStart, onRow, error); });
 }
 
-// POST /api/write {"spool": id, "format": "auto"|"openspool"|"openprinttag"}
+// POST /api/write {"spool": id, "format": "auto"|"openspool"|"openprinttag",
+// "force": true to overwrite vendor data such as an Elegoo tag's}
 // waits for a tag to write the spool to; {"filament": id} instead adds a new
 // spool of that filament once a tag is taken; {"wipe": true} wipes the next
 // tag and unlinks it in Spoolman; {"cancel": true} stops waiting.
@@ -575,7 +576,7 @@ void handleWrite() {
         sendJson(200, reply);
         return;
     }
-    String error = (doc["wipe"] | false) ? tagwrite::startWipe() : tagwrite::start(doc["spool"] | 0, doc["filament"] | 0, tagwrite::formatFromName(doc["format"] | "auto"));
+    String error = (doc["wipe"] | false) ? tagwrite::startWipe() : tagwrite::start(doc["spool"] | 0, doc["filament"] | 0, tagwrite::formatFromName(doc["format"] | "auto"), doc["force"] | false);
     if (error.length()) {
         sendError(400, error);
         return;

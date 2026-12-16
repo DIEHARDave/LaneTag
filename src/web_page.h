@@ -136,6 +136,7 @@ input,select{width:100%;padding:8px 10px;border:1px solid var(--line);border-rad
       <div><label for="writeList">List</label><select id="writeList"><option value="spools">Spools</option><option value="filaments">Filaments (new spool)</option></select></div>
       <div style="flex:1"><label for="spoolFilter">Find</label><input id="spoolFilter" placeholder="Name, material, #id or location"></div>
       <div><label for="writeFormat">Format</label><select id="writeFormat"><option value="auto">By tag type</option><option value="openspool">OpenSpool</option><option value="openprinttag">OpenPrintTag</option></select></div>
+      <div><label for="writeVendor">Vendor tags</label><select id="writeVendor" title="Overwrite: an Elegoo, Anycubic or other vendor NTAG is written too; its vendor data is lost"><option value="keep">Keep</option><option value="overwrite">Overwrite</option></select></div>
       <button class="btn" id="spoolReload">Reload</button>
     </div>
     <div class="msg hidden" id="spoolMsg"></div>
@@ -649,7 +650,8 @@ function renderSpools() {
 }
 async function startWrite(id, filament, title) {
   setStatus($("writeStatus"), id ? `Getting spool #${id} from Spoolman…` : `Getting ${title} from Spoolman…`);
-  const r = await api("/api/write", id ? {spool: id, format: $("writeFormat").value} : {filament, format: $("writeFormat").value});
+  const opts = {format: $("writeFormat").value, force: $("writeVendor").value === "overwrite"};
+  const r = await api("/api/write", id ? {spool: id, ...opts} : {filament, ...opts});
   if (!r.ok) { setStatus($("writeStatus"), r.error, false); return; }
   await refresh();
 }

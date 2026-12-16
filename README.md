@@ -55,7 +55,7 @@ welcome, whether it worked or not.
 | **Bambu, Creality, Qidi, Anycubic** | | All four (emulated printers only) |
 | **Spoolman (no printer)** | Spoolman 0.27.0 | |
 | **Readers** | PN532 over I2C and HSU (ESP32-C3, classic ESP32); RC522 (ESP32-C3) | PN532 over SPI; PN5180 (it builds; its driver follows the NXP datasheet and LaneTag for Klipper's command layer) |
-| **Tags** | OpenSpool (NTAG); Snapmaker, Bambu Lab and Creality (MIFARE Classic, keys derived from the UID; Creality read on a PN532 with LaneTag for Klipper, whose decoder and keys LaneTag Station matches) | OpenTag3D and TigerTag; OpenPrintTag on a real PN5180 |
+| **Tags** | OpenSpool (NTAG); Snapmaker, Bambu Lab and Creality (MIFARE Classic, keys derived from the UID; Creality read on a PN532 with LaneTag for Klipper, whose decoder and keys LaneTag Station matches); Elegoo (NTAG, read on a PN532 with LaneTag for Klipper on a Creator 5) | OpenTag3D and TigerTag; OpenPrintTag on a real PN5180 |
 | **Boards** | See [Tested boards and screens](#tested-boards-and-screens); the CYD's touch buttons work with an AD5X on LaneTag for Klipper | ESP32-S3 |
 
 The firmware builds for ESP32, ESP32-S3, ESP32-C3, ESP32-C6 and ESP32-C5
@@ -707,7 +707,12 @@ unlinked.
 Only blank tags and tags that already hold OpenSpool, OpenPrintTag or a
 Spoolman link are written. MIFARE Classic tags (Bambu Lab, Creality,
 Snapmaker), Type 4 tags, tags with other vendors' data and read-only or
-locked tags are refused, and the spool keeps waiting for another tag. Type 2
+locked tags are refused, and the spool keeps waiting for another tag.
+Set **Vendor tags** to **Overwrite** (`"force": true` on `/api/write`) to
+write over another vendor's data on an NTAG or ISO 15693 tag (Elegoo,
+Anycubic, TigerTag, plain text, ...). The rest of the tag is zeroed with it,
+so the vendor's printer no longer reads its old data. That data is lost.
+MIFARE Classic, Type 4 and locked tags are still refused. Type 2
 tags must be NDEF formatted (new NTAGs are); the reader never writes
 their one-time capability container. Nothing is locked after writing.
 
@@ -970,7 +975,8 @@ active buzzer.
 | Bambu Lab (MIFARE Classic) | yes | yes |
 | Creality (MIFARE Classic) | yes | yes |
 | Snapmaker U1 (MIFARE Classic) | yes | yes |
-| SpoolEase, Anycubic, Elegoo, Qidi | yes | yes |
+| Elegoo (NTAG) | yes | yes |
+| SpoolEase, Anycubic, Qidi | yes | yes |
 | OpenTag3D (NDEF) | yes, needs testing | yes |
 | TigerTag (NTAG, offline ID tables) | yes, needs testing | yes |
 | Simple text (`PLA:FF0000`, JSON) | yes | yes |
@@ -1011,8 +1017,8 @@ The page uses a small JSON API, also usable from scripts: `GET /api/status`
 `POST /api/discover` (start a printer search) and `GET /api/discover` (its
 progress and the printers found so far),
 `POST /api/restart`, `GET /api/spools` and `GET /api/filaments` (Spoolman's spools and filaments), `POST /api/write
-{"spool": id, "format": "auto"|"openspool"|"openprinttag"}` (write the
-spool to the next tag; `{"filament": id}` adds a new spool of that
+{"spool": id, "format": "auto"|"openspool"|"openprinttag", "force": false}` (write the
+spool to the next tag; `"force": true` overwrites vendor data such as an Elegoo tag's; `{"filament": id}` adds a new spool of that
 filament when the tag is written; `{"wipe": true}` wipes the next tag
 and unlinks it in Spoolman; `{"cancel": true}` stops waiting; progress in the
 `write` object of `/api/status`), `POST /update` (firmware upload), and `POST /api/ota

@@ -20,6 +20,8 @@ enum class State : uint8_t { None, Waiting, Done, Failed };
 
 State state = State::None;
 bool wiping = false;    // wipe the next tag instead of writing a spool
+bool force = false;     // overwrite vendor data on an NTAG or ISO 15693 tag
+String replaced;        // the vendor format a forced write is replacing
 Format format = Format::Auto;
 SpoolData spool;
 String title;
@@ -115,16 +117,22 @@ String chipNote() {
 }
 
 // The tag's own data, when it is one LaneTag may overwrite: blank, or
-// OpenSpool, OpenPrintTag or a Spoolman reference.
-String vendorData(const Tag &tag) {
+// OpenSpool, OpenPrintTag or a Spoolman reference. With overwrite, vendor
+// data on an NTAG or ISO 15693 tag (Elegoo, Anycubic, ...) may go too, and
+// replaced says which; MIFARE Classic and Type 4 tags are still refused.
+String vendorData(const Tag &tag, bool overwrite = false, String *replacedFormat = nullptr) {
     if (tag.kind == TagKind::MifareClassic)
         return "This is a MIFARE Classic tag (Bambu Lab, Creality and Snapmaker spools use these); LaneTag does not "
                "write them";
     if (tag.kind == TagKind::Type4) return "This is an ISO-DEP (Type 4) tag; LaneTag does not write them";
     if (tag.kind != TagKind::Type2 && tag.kind != TagKind::Type5) return "LaneTag cannot write this kind of tag";
     Filament f = decodeTag(tag);
-    if (f.valid() && f.format != "OpenSpool" && f.format != "OpenPrintTag" && f.format != "Spoolman")
-        return "This tag holds " + f.format + " data; LaneTag only overwrites blank, OpenSpool and OpenPrintTag tags";
+    if (f.valid() && f.format != "OpenSpool" && f.format != "OpenPrintTag" && f.format != "Spoolman") {
+        if (!overwrite)
+            return "This tag holds " + f.format + " data; LaneTag only overwrites blank, OpenSpool and OpenPrintTag "
+                   "tags. Set Vendor tags to Overwrite to replace it (the " + f.format + " data is lost)";
+        if (replacedFormat) *replacedFormat = f.format;
+    }
     return "";
 }
 
@@ -168,6 +176,9 @@ void writeType2(const Tag &tag) {
         return;
     }
     auto area = tlvArea(ndefMimeMessage(OPENSPOOL_MIME, std::vector<uint8_t>(json.begin(), json.end())), capacity);
+    // Over vendor data: zeros to the end of what was read, so the vendor's
+    // printer finds none of its old data (an Elegoo tag's is at page 16).
+    if (replaced.length()) area.resize(std::max(area.size(), std::min(capacity, m.size() - 16)), 0);
     String error = app.reader.writeTag(tag, 4, area);
     if (error.length()) {
         finish(false, "Writing failed: " + error);
@@ -176,6 +187,7 @@ void writeType2(const Tag &tag) {
     written = "OpenSpool";
     String text = "Wrote spool #" + String(spool.spoolId) + " (" + title + ") as OpenSpool to tag " + tag.uidHex() +
                   " (" + String(area.size()) + " of " + String(capacity) + " bytes)";
+    if (replaced.length()) text += ", over its " + replaced + " data";
     if (dropped.size()) text += "; no room for: " + String(dropped.c_str());
     if (dropped.find("spool_id") != std::string::npos)
         text += ". Without the spool ID, printers find the spool by brand, material and color, or by the tag's UID "
@@ -238,6 +250,7 @@ void writeType5(const Tag &tag) {
         message = ndefMimeMessage(OPENSPOOL_MIME, std::vector<uint8_t>(json.begin(), json.end()));
     }
     auto area = tlvArea(message, capacity);
+    if (replaced.length()) area.resize(std::max(area.size(), capacity), 0);
     // A capability container already there stays as it is (its block may be
     // locked); otherwise it is written with the message.
     int first = 0;
@@ -256,6 +269,7 @@ void writeType5(const Tag &tag) {
     written = openPrintTag ? "OpenPrintTag" : "OpenSpool";
     String text = "Wrote spool #" + String(spool.spoolId) + " (" + title + ") as " + written + " to tag " + tag.uidHex() +
                   " (" + String(memory) + " byte tag)";
+    if (replaced.length()) text += ", over its " + replaced + " data";
     if (dropped.size()) text += "; no room for: " + String(dropped.c_str());
     finish(true, text);
 }
@@ -350,7 +364,7 @@ Format formatFromName(const String &name) {
     return Format::Auto;
 }
 
-String start(int spoolId, int newOfFilament, Format f) {
+String start(int spoolId, int newOfFilament, Format f, bool overwriteVendor) {
     if (spoolId <= 0 && newOfFilament <= 0) return "pick a spool or a filament";
     String base, apiKey;
     if (!app.spoolmanServer(base, apiKey))
@@ -365,6 +379,7 @@ String start(int spoolId, int newOfFilament, Format f) {
     format = f;
     filamentId = spoolId > 0 ? 0 : newOfFilament;
     wiping = false;
+    force = overwriteVendor;
     createdSpool = 0;
     serverBase = base;
     serverKey = apiKey;
@@ -387,6 +402,7 @@ String startWipe() {
     // Without Spoolman the tag is still wiped.
     app.spoolmanServer(serverBase, serverKey);
     wiping = true;
+    force = false;
     filamentId = createdSpool = 0;
     spool = SpoolData();
     title = "";
@@ -422,7 +438,8 @@ void onTag(const Tag &tag) {
         wipe(tag);
         return;
     }
-    String refused = vendorData(tag);
+    replaced = "";
+    String refused = vendorData(tag, force, &replaced);
     if (refused.length()) {
         refuse(refused);
         return;
@@ -456,6 +473,7 @@ void toJson(JsonObject out) {
     if (filamentId) out["filament"] = filamentId;
     out["title"] = title;
     out["format"] = formatName(format);
+    out["force"] = force;
     out["message"] = message;
     if (state == State::Done) out["written"] = written;
     if (state == State::Waiting) out["left"] = (WAIT - (millis() - startedAt)) / 1000;
