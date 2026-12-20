@@ -27,6 +27,10 @@ struct App {
     Feedback feedback;
     Display display;
     ScanRecord last;
+    // "This page only" (test scans): scans are decoded and shown, and sent
+    // nowhere: no printer, no Spoolman report, no weight. Not saved; a restart
+    // turns it off.
+    bool pageOnly = false;
     bool apMode = false;
     String apName;
     String wifiError;           // why the home network could not be joined

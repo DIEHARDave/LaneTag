@@ -398,12 +398,14 @@ $("checkUpdate").onclick = () => update ? installUpdate() : checkRelease();
 
 function renderTarget() {
   const sel = $("target");
-  const opts = status.printers.map((p, i) => `<option value="${i}">${esc(p.name)} — ${esc(MODELS[p.model])}, ${esc(METHODS[p.method])}</option>`).join("");
-  if (sel.dataset.opts !== opts) { sel.innerHTML = opts || "<option>No printers yet</option>"; sel.dataset.opts = opts; }
-  sel.disabled = !status.printers.length;
-  if (document.activeElement !== sel) sel.value = status.active;
+  // "This page only": test scans, shown here and sent nowhere (until a restart).
+  const opts = `<option value="page">This page only (test scans)</option>` +
+    status.printers.map((p, i) => `<option value="${i}">${esc(p.name)} — ${esc(MODELS[p.model])}, ${esc(METHODS[p.method])}</option>`).join("");
+  if (sel.dataset.opts !== opts) { sel.innerHTML = opts; sel.dataset.opts = opts; }
+  if (document.activeElement !== sel) sel.value = status.page_only ? "page" : status.active;
   const p = status.printers[status.active];
-  $("targetHint").textContent = !p ? "Add a printer on the Printers tab." :
+  $("targetHint").textContent = status.page_only ? "Test scans: each tag shows here and goes nowhere, no printer and no Spoolman. Pick a printer to send scans again (a restart does too)." :
+    !p ? "Add a printer on the Printers tab." :
     p.slot ? `This reader is fixed to ${slotName(p, p.slot)}: scans go straight into it.` :
     p.method === "ff_nfc" ? "Scans go straight to the printer, which asks for the slot on its screen." :
     "Keep this page open: after each scan, pick the slot below. This printer's screen cannot ask, and nothing is set until you do. To skip this, click a slot below to send every scan there.";
@@ -434,13 +436,14 @@ function renderScan() {
     setStatus($("scanStatus"), s.status, s.status ? s.ok : undefined);
   }
   const p = status.printers[status.active];
-  $("resend").classList.toggle("hidden", !(s && p && p.method === "ff_nfc"));
+  $("resend").classList.toggle("hidden", !(s && p && p.method === "ff_nfc") || status.page_only);
   $("cancel").classList.toggle("hidden", !(s && s.waiting));
   $("clearScan").classList.toggle("hidden", !s);
 }
 
 function renderSlots() {
   const el = $("slots"), hint = $("slotsHint");
+  if (status.page_only) { el.innerHTML = ""; hint.textContent = ""; return; }
   const s = status.scan;
   if (!slots) { el.innerHTML = ""; hint.textContent = status.printers.length ? "Loading slots…" : ""; return; }
   if (!slots.ok) { el.innerHTML = ""; hint.textContent = "Printer: " + (slots.error || "not reachable"); return; }
@@ -565,7 +568,7 @@ function renderScale() {
   finishScale(sc, has);
 }
 function finishScale(sc, has) {
-  $("scaleSend").disabled = !has || !sc.settled || sc.grams <= 0 || !status.scan;
+  $("scaleSend").disabled = !has || !sc.settled || sc.grams <= 0 || !status.scan || status.page_only;
   $("scaleTare").textContent = sc.family === "AiLink" ? "Pan is empty" : "Tare";
   $("scaleTare").disabled = !sc.can_tare;
   $("scaleUndo").classList.toggle("hidden", !sc.can_undo);
@@ -697,7 +700,8 @@ function followSlots() {
 }
 
 $("target").onchange = async e => {
-  await api("/api/active", {printer: +e.target.value});
+  if (e.target.value === "page") await api("/api/page_only", {on: true});
+  else await api("/api/active", {printer: +e.target.value});
   await refresh();
 };
 $("resend").onclick = async () => {

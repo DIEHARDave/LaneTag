@@ -1020,7 +1020,7 @@ The page uses a small JSON API, also usable from scripts: `GET /api/status`
 (reader, Wi-Fi, last scan), `GET/POST /api/config`, `POST /api/active
 {"printer": n}`, `GET /api/slots?printer=n`, `POST /api/assign
 {"printer": n, "slot": s}`, `POST /api/fixed_slot {"printer": n, "slot": s}`
-(0: ask), `POST /api/resend`, `POST /api/cancel`,
+(0: ask), `POST /api/page_only {"on": true}` (test scans: shown on the page, sent to no printer or Spoolman, until a printer is picked or a restart), `POST /api/resend`, `POST /api/cancel`,
 `POST /api/test`, `POST /api/rescan`, `POST /api/clear`, `GET /api/networks`,
 `POST /api/discover` (start a printer search) and `GET /api/discover` (its
 progress and the printers found so far),

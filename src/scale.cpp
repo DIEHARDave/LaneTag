@@ -422,7 +422,7 @@ String sendGrams(int weight, uint32_t moves) {
 }
 
 void autoSend() {
-    if (!app.config.scale.autoSend) return;
+    if (!app.config.scale.autoSend || app.pageOnly) return;
     const ScanRecord &last = app.last;
     if (!last.id || last.tag.incomplete || millis() - last.at > SEND_WINDOW) return;
     Pan now = snapshot();
@@ -538,6 +538,7 @@ void loop() {
 }
 
 String send() {
+    if (app.pageOnly) return "test scans (This page only): weights are not sent; pick a printer first";
     if (!app.last.id) return "scan a spool's tag first";
     Pan now = snapshot();
     int32_t weight;

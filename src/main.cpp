@@ -296,6 +296,12 @@ void App::handleTag(const Tag &tag) {
         feedback.play(Signal::Failure);
         return;
     }
+    if (pageOnly) {
+        last.ok = true;
+        last.status = "Shown here only (test scans): not sent to a printer or Spoolman";
+        feedback.play(Signal::Success);
+        return;
+    }
     const PrinterConfig *printer = config.activePrinter();
     // Spoolman's web page follows this reader's scans; a Spoolman target
     // reports to its own server itself.

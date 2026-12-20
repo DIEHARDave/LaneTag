@@ -121,6 +121,7 @@ void handleStatus() {
         if (!write.size()) doc.remove("write");
     }
     doc["active"] = app.config.active;
+    doc["page_only"] = app.pageOnly;
     JsonArray printers = doc["printers"].to<JsonArray>();
     for (auto &p : app.config.printers) {
         JsonObject o = printers.add<JsonObject>();
@@ -196,9 +197,25 @@ void handleActive() {
         return;
     }
     app.config.active = index;
+    app.pageOnly = false;    // a printer picked: scans go to it again
     saveConfig(app.config);
     JsonDocument reply;
     reply["ok"] = true;
+    sendJson(200, reply);
+}
+
+// POST /api/page_only {"on": true}: test scans, shown on the page and sent
+// nowhere (see App::pageOnly). {"on": false}, or picking a printer, ends it.
+void handlePageOnly() {
+    if (!authorized()) return;
+    JsonDocument doc;
+    if (!readBody(doc)) return;
+    app.pageOnly = doc["on"] | false;
+    if (app.pageOnly && app.last.waiting && app.last.printer >= 0 && app.last.printer < (int)app.config.printers.size())
+        cancelPrompt(app.config.printers[app.last.printer]);
+    JsonDocument reply;
+    reply["ok"] = true;
+    reply["page_only"] = app.pageOnly;
     sendJson(200, reply);
 }
 
@@ -670,6 +687,7 @@ void webBegin() {
     server.on("/api/config", HTTP_GET, handleGetConfig);
     server.on("/api/config", HTTP_POST, handleSetConfig);
     server.on("/api/active", HTTP_POST, handleActive);
+    server.on("/api/page_only", HTTP_POST, handlePageOnly);
     server.on("/api/slots", HTTP_GET, handleSlots);
     server.on("/api/assign", HTTP_POST, handleAssign);
     server.on("/api/fixed_slot", HTTP_POST, handleFixedSlot);
