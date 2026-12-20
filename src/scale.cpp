@@ -121,6 +121,13 @@ Sent sent;
 // The spool of the last scan, once looked up.
 uint32_t spoolScan = 0;
 int spoolId = 0;
+// For Undo weight: the spool's used grams before the scan's first weight.
+struct Before {
+    uint32_t scan = 0;   // 0: nothing to undo
+    int spool = 0;
+    float used = 0;
+};
+Before before;
 
 // HX711 load cell: the last second of raw readings (10 a second).
 Hx711 hx;
@@ -383,6 +390,17 @@ String sendGrams(int weight, uint32_t moves) {
         error = "No Spoolman to send the weight to: set Settings > Spoolman tag scanning, or add a Spoolman entry";
     } else {
         int spool = lastSpool(base, apiKey, error);
+        if (spool && before.scan != app.last.id) {
+            // Keep what the spool had before this scan's first weight.
+            float used;
+            if (spoolUsed(base, apiKey, spool, used, error)) {
+                before.scan = app.last.id;
+                before.spool = spool;
+                before.used = used;
+            } else {
+                spool = 0;
+            }
+        }
         if (spool) {
             Measured m = measureSpool(base, apiKey, spool, weight);
             if (m.ok) {
@@ -530,6 +548,25 @@ String send() {
     return sendGrams(weight, now.moves);
 }
 
+String undo() {
+    if (!app.last.id || before.scan != app.last.id) return "no weight from this scan to undo";
+    String base, apiKey;
+    if (!app.spoolmanServer(base, apiKey)) return "no Spoolman to undo the weight in";
+    Measured m = setSpoolUsed(base, apiKey, before.spool, before.used);
+    if (!m.ok) return m.error;
+    before.scan = 0;
+    // The weight still on the pan counts as sent for this scan, so it is not
+    // sent again on its own; a new weight (the spool lifted) is.
+    sent.ok = true;
+    sent.message = "Weight undone: " + String((int)lroundf(m.remaining)) + " g left of " + m.title + " (#" +
+                   String(before.spool) + ") again";
+    log_i("scale: %s", sent.message.c_str());
+    app.last.ok = true;
+    app.last.status = sent.message;
+    app.display.refresh();
+    return "";
+}
+
 String tare() {
     if (wired()) {
         if (!hx.alive()) return "no answer from the HX711; check its wiring";
@@ -594,6 +631,7 @@ void toJson(JsonObject out) {
             s["ok"] = sent.ok;
             s["message"] = sent.message;
         }
+        out["can_undo"] = app.last.id && before.scan == app.last.id;
         return;
     }
     out["source"] = "bluetooth";
@@ -624,6 +662,7 @@ void toJson(JsonObject out) {
         s["ok"] = sent.ok;
         s["message"] = sent.message;
     }
+    out["can_undo"] = app.last.id && before.scan == app.last.id;
     if (state == State::Connected) return;
     Seen copy[NEARBY];
     portENTER_CRITICAL(&mux);

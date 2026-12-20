@@ -25,6 +25,9 @@ void begin();
 void loop();
 // Send the weight on the pan for the last scan now. "" or an error.
 String send();
+// Put the last scan's spool back to what Spoolman had before this scan's
+// weights were sent (the wrong spool was on the pan). "" or an error.
+String undo();
 // Zero the scale: Renpho's tare command, or for AiLink scales (which cannot
 // be told) the resting empty pan taken as zero. "" or an error.
 String tare();

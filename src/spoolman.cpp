@@ -525,6 +525,36 @@ Measured measureSpool(const String &base, const String &apiKey, int spoolId, int
     return result;
 }
 
+bool spoolUsed(const String &base, const String &apiKey, int spoolId, float &used, String &error) {
+    JsonDocument filter, spool;
+    filter["id"] = true;
+    filter["used_weight"] = true;
+    if (!call(base, apiKey, "GET", "/spool/" + String(spoolId), "", spool, error, &filter)) return false;
+    if (!(spool["id"] | 0)) {
+        error = "Spoolman has no spool " + String(spoolId);
+        return false;
+    }
+    used = spool["used_weight"] | 0.0f;
+    return true;
+}
+
+Measured setSpoolUsed(const String &base, const String &apiKey, int spoolId, float used) {
+    Measured result;
+    JsonDocument body, filter, spool;
+    body["used_weight"] = used;
+    filter["id"] = true;
+    filter["remaining_weight"] = true;
+    filter["filament"]["name"] = true;
+    filter["filament"]["material"] = true;
+    filter["filament"]["vendor"]["name"] = true;
+    if (!call(base, apiKey, "PATCH", "/spool/" + String(spoolId), json(body), spool, result.error, &filter))
+        return result;
+    result.ok = true;
+    result.remaining = spool["remaining_weight"] | 0.0f;
+    result.title = spoolTitle(spool);
+    return result;
+}
+
 SlotList spoolmanStatus(const PrinterConfig &server) {
     SlotList list;
     JsonDocument info;

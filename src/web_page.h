@@ -115,6 +115,7 @@ input,select{width:100%;padding:8px 10px;border:1px solid var(--line);border-rad
     <div class="actions">
       <button class="btn primary" id="scaleSend">Send weight to Spoolman</button>
       <button class="btn" id="scaleTare">Tare</button>
+      <button class="btn hidden" id="scaleUndo" title="Put the spool back to what it had in Spoolman before this scan's weight">Undo weight</button>
     </div>
     <div class="row hidden" id="scaleCal" style="margin-top:8px;gap:8px;align-items:end">
       <div><label for="scaleKnown">Known weight on the pan (g)</label><input id="scaleKnown" type="number" min="1" step="0.1" placeholder="e.g. 500"></div>
@@ -567,6 +568,7 @@ function finishScale(sc, has) {
   $("scaleSend").disabled = !has || !sc.settled || sc.grams <= 0 || !status.scan;
   $("scaleTare").textContent = sc.family === "AiLink" ? "Pan is empty" : "Tare";
   $("scaleTare").disabled = !sc.can_tare;
+  $("scaleUndo").classList.toggle("hidden", !sc.can_undo);
 }
 async function scaleAction(body) {
   const r = await api("/api/scale", body);
@@ -574,6 +576,7 @@ async function scaleAction(body) {
   refresh();
 }
 $("scaleSend").onclick = () => scaleAction({send: true});
+$("scaleUndo").onclick = () => confirm("Undo the weight sent for this scan? Spoolman gets back the amount the spool had before it.") && scaleAction({undo: true});
 $("scaleCalibrate").onclick = () => scaleAction({calibrate: +$("scaleKnown").value});
 $("scaleSource").onchange = () => showScaleSource();
 function showScaleSource() {

@@ -360,7 +360,8 @@ void handleFound() {
 
 #ifdef HAS_SCALE
 // POST /api/scale {"send": true} sends the weight on the pan for the last
-// scan to Spoolman; {"tare": true} zeroes the scale; {"calibrate": grams}
+// scan to Spoolman; {"undo": true} puts its spool back to what it had before
+// this scan's weights; {"tare": true} zeroes the scale; {"calibrate": grams}
 // (HX711) says what the load on the pan weighs.
 void handleScale() {
     if (!authorized()) return;
@@ -368,6 +369,7 @@ void handleScale() {
     if (!readBody(doc)) return;
     app.usedAt = millis();
     String error = !doc["calibrate"].isNull() ? scale::calibrate(doc["calibrate"].as<float>())
+                   : (doc["undo"] | false)    ? scale::undo()
                    : (doc["tare"] | false)    ? scale::tare()
                                               : scale::send();
     if (error.length()) {

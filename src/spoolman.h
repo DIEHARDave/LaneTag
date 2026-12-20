@@ -45,6 +45,10 @@ struct Measured {
     String error;
 };
 Measured measureSpool(const String &base, const String &apiKey, int spoolId, int grossGrams);
+// The grams of the spool used so far (used_weight), for undoing a weight.
+bool spoolUsed(const String &base, const String &apiKey, int spoolId, float &used, String &error);
+// Set the spool's used grams back (PATCH used_weight): Undo weight.
+Measured setSpoolUsed(const String &base, const String &apiKey, int spoolId, float used);
 // Whether Spoolman answers, as a one-slot list for the page.
 SlotList spoolmanStatus(const PrinterConfig &server);
 // The spools that are not archived, for picking one to write to a tag:

@@ -762,6 +762,12 @@ the empty spool's weight, set on the spool or its filament, and keeps what
 is left. The result appears as the scan's status:
 "Weighed 1012 g: 812 g left of ...".
 
+If the wrong spool was on the scale, **Undo weight** on the Scan tab puts
+the spool back to what Spoolman had before this scan's weight (LaneTag
+reads the spool's used weight before it sends the first one). The weight
+still on the pan is not sent again on its own; lift the spool, or put the
+right one on, and the new weight is.
+
 - **Which spool:** the spool the printer found for the tag, or the spool ID
   on the tag. Failing those, LaneTag uses the spool Spoolman's tag scanning
   matched or a tag linked to a spool in Spoolman.
@@ -1026,7 +1032,8 @@ and unlinks it in Spoolman; `{"cancel": true}` stops waiting; progress in the
 `write` object of `/api/status`), `POST /update` (firmware upload), and `POST /api/ota
 {"url": release file, "sha256": hex}` (install a release from GitHub) with
 `GET /api/ota` (its progress). Builds with the scale (see above) add `POST /api/scale
-{"send": true}` (send the weight on the pan for the last scan),
+{"send": true}` (send the weight on the pan for the last scan), `{"undo": true}`
+(put that spool back to its weight before the scan),
 `{"tare": true}` and `{"calibrate": grams}` (HX711), and a `scale` object in `/api/status`. The protocol between the
 reader and LaneTag for Klipper is in that plugin's
 [docs/remote-api.md](https://github.com/DIEHARDave/lanetag-klipper/blob/main/docs/remote-api.md).
