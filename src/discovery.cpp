@@ -387,6 +387,12 @@ void identifyMoonraker(const String &host) {
         f.model = Model::Klipper;
         f.method = Method::FfNfc;
         label = "FLSUN T1";
+    } else if (ffNfc) {
+        // Any other Klipper printer with LaneTag for Klipper, the T1 among them
+        // since it moved off FLSUN_NFC: scans go through the plugin, not lane data.
+        f.model = Model::Klipper;
+        f.method = Method::FfNfc;
+        label = "Klipper";
     } else if (qidi) {
         f.model = Model::Qidi;
         f.method = Method::QidiBox;
