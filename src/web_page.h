@@ -30,6 +30,7 @@ section{display:none}section.on{display:block}
 .card h2{font-size:15px;margin:0 0 10px}
 .banner{background:var(--chip);border-left:4px solid var(--warn);padding:10px 12px;border-radius:6px;margin-top:12px}
 a{color:var(--accent)}
+.ws-strip{margin-top:28px;padding:8px 16px;font-size:12px;color:var(--muted);border-top:1px solid var(--line);text-align:center;line-height:1.7}.ws-strip a{color:var(--muted)}.ws-strip a:hover{color:var(--accent)}
 .row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .swatch{width:56px;height:56px;border-radius:10px;border:1px solid var(--line);flex:none;background:repeating-linear-gradient(45deg,var(--chip) 0 6px,transparent 6px 12px)}
 .title{font-size:18px;font-weight:600}
@@ -276,6 +277,7 @@ input,select{width:100%;padding:8px 10px;border:1px solid var(--line);border-rad
   </div>
 </section>
 </main>
+<div class="ws-strip">Part of <a href="https://projects.die-hard.net/" target="_blank" rel="noopener">DIEHARDave's Workshop</a> · <a href="https://projects.die-hard.net/lanetag" target="_blank" rel="noopener">LaneTag project page</a> · <a href="https://projects.die-hard.net/tools" target="_blank" rel="noopener">More tools</a> · <a href="https://github.com/DIEHARDave/LaneTag" target="_blank" rel="noopener">Source on GitHub</a> · <a href="https://projects.die-hard.net/privacy" target="_blank" rel="noopener">Privacy</a> · <a href="https://ko-fi.com/DIEHARDave" target="_blank" rel="noopener">Support on Ko-fi ♥</a> · © 2026 DIEHARDave's Workshop</div>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
