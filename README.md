@@ -11,6 +11,8 @@ LaneTag Station Wi-Fi (formerly just "LaneTag") is the Wi-Fi station of the
 LaneTag family: it talks to the printers and Spoolman itself.
 
 > **Parts:** the printers, boards, readers and other gear that go with this project are listed at [projects.die-hard.net/gear](https://projects.die-hard.net/gear) (Amazon affiliate links).
+>
+> **New here?** [The LaneTag family: how the pieces work together](https://projects.die-hard.net/guides/lanetag-family) shows what each LaneTag tool does and which ones you need.
 
 A Wi-Fi NFC/RFID filament tag reader for 3D printers, built from an
 **ESP32** and a **PN532**, **RC522** or **PN5180** module. Hold a spool's
