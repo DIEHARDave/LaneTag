@@ -167,6 +167,8 @@ work too.
 | ideaspark ESP32 1.9" LCD | `ideaspark-lcd19` | 1.9" 170x320 | PN532 (HSU) |
 | ideaspark ESP32 1.14" LCD | `ideaspark-lcd114` | 1.14" 135x240 | PN532 (HSU) |
 | ESP32-C6 DevKit / SuperMini | `esp32-c6` | none | PN532 (HSU) |
+| ESP32-C6-DevKitC-1-N8 (8 MB flash) | `esp32-c6-n8` | none | PN532 (HSU) |
+| ESP32-C5-DevKitC-1-N8R8 (8 MB flash) | `esp32-c5-n8` | none | PN532 (HSU) |
 
 The ESP32-S3 build, the SH1106 OLED, the PN5180 driver and the PN532 in
 SPI mode have not been run on hardware yet. Reports of other boards are
@@ -358,6 +360,8 @@ pio run -e esp32-s3 -t upload      # ESP32-S3
 pio run -e esp32-c3 -t upload      # ESP32-C3
 pio run -e esp32-c6 -t upload      # ESP32-C6
 pio run -e esp32-c5 -t upload      # ESP32-C5
+pio run -e esp32-c6-n8 -t upload   # ESP32-C6 with 8 MB flash (DevKitC-1-N8)
+pio run -e esp32-c5-n8 -t upload   # ESP32-C5 with 8 MB flash (DevKitC-1-N8R8)
 pio run -e cyd -t upload           # ESP32-2432S028 (CYD)
 pio run -e esp32-c6-lcd -t upload  # Waveshare ESP32-C6-LCD-1.47
 pio run -e esp32-c6-touch-lcd -t upload  # Waveshare ESP32-C6-Touch-LCD-1.47
@@ -727,7 +731,8 @@ been tested on hardware yet.
 ### Weighing spools on a scale (experimental)
 
 Every build except `esp32-c5`, `esp32-c5-lcd`, `esp32-c6` and `esp32-c6-lcd`
-(no flash left for Bluetooth) can use a scale that
+(no flash left for Bluetooth; a C5 or C6 board with 8 MB of flash can run
+`esp32-c5-n8` or `esp32-c6-n8` instead) can use a scale that
 weighs the scanned spool and sends the weight to Spoolman. It is off until
 you turn it on under **Settings > Scale**. The scale is a Bluetooth kitchen
 scale or a load cell wired to the board through an HX711 (**Settings >
