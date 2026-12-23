@@ -726,8 +726,8 @@ been tested on hardware yet.
 
 ### Weighing spools on a scale (experimental)
 
-Every build except `esp32-c5`, `esp32-c5-lcd`, `esp32-c6`, `esp32-c6-lcd`
-and `esp32-c6-touch-lcd` (no flash left for Bluetooth) can use a scale that
+Every build except `esp32-c5`, `esp32-c5-lcd`, `esp32-c6` and `esp32-c6-lcd`
+(no flash left for Bluetooth) can use a scale that
 weighs the scanned spool and sends the weight to Spoolman. It is off until
 you turn it on under **Settings > Scale**. The scale is a Bluetooth kitchen
 scale or a load cell wired to the board through an HX711 (**Settings >
