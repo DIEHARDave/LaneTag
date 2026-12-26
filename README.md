@@ -45,7 +45,8 @@ IP addresses, and how each printer is reached.
 ## What has been tested
 
 LaneTag Station Wi-Fi is an early release. The Flashforge printers were the first ones it
-was built and tested on; the newer printer methods are tested against
+was built and tested on, and Bambu Lab has since been tested on a real
+printer too. The Creality, Qidi and Anycubic methods are tested against
 emulated printers and still wait for a run on a real one. Reports are
 welcome, whether it worked or not.
 
@@ -54,7 +55,8 @@ welcome, whether it worked or not.
 | **Flashforge AD5X / Creator 5** | LaneTag for Klipper on Zmod (the printer's slot prompt and a fixed slot); stock firmware on an AD5X and an unmodified Creator 5 Pro | Zmod basic; a factory-fresh printer |
 | **Klipper** | Moonraker lane data; AFC (confirmed by a user, next-lane mode) | Happy Hare |
 | **Snapmaker U1** | Extended firmware | Stock firmware |
-| **Bambu, Creality, Qidi, Anycubic** | | All four (emulated printers only) |
+| **Bambu Lab** | LAN mode (MQTT) | |
+| **Creality, Qidi, Anycubic** | | All three (emulated printers only) |
 | **Spoolman (no printer)** | Spoolman 0.27.0 | |
 | **Readers** | PN532 over I2C and HSU (ESP32-C3, classic ESP32); RC522 (ESP32-C3) | PN532 over SPI; PN5180 (it builds; its driver follows the NXP datasheet and LaneTag for Klipper's command layer) |
 | **Tags** | OpenSpool (NTAG); Snapmaker, Bambu Lab and Creality (MIFARE Classic, keys derived from the UID; Creality read on a PN532 with LaneTag for Klipper, whose decoder and keys LaneTag Station matches); Elegoo (NTAG, read on a PN532 with LaneTag for Klipper on a Creator 5) | OpenTag3D and TigerTag; OpenPrintTag on a real PN5180 |
