@@ -466,16 +466,21 @@ SlotList basicSlots(const PrinterConfig &printer) {
 // The lane_data producer of a printer (lane-status-spec §5), or "" when
 // none is there and LaneTag may fill the gap: AFC or Zmod by their Klipper
 // objects, anyone else (HelixScreen, Kiln's kiln_lanes, ...) by the
-// "writer" of the lane's record.
+// "writer" of the lane's record. Kiln counts only where it has lanes (an
+// IFS or a tool changer's tools): some builds sign four blank records on a
+// printer without any (FLSUN T1, V400).
 String laneDataProducer(const PrinterConfig &printer, JsonObjectConst lanes, int index) {
     HttpResult result = moonraker(printer, "/printer/objects/list", "GET");
     JsonDocument doc;
+    bool kilnLanes = true;  // also when the object list can't be read
     if (result.ok() && !deserializeJson(doc, result.body)) {
         bool zmod = false, afc = false;
+        kilnLanes = false;
         for (JsonVariantConst o : doc["result"]["objects"].as<JsonArrayConst>()) {
             String name = o.as<String>();
             if (name == "zmod_color") zmod = true;
             if (name == "AFC") afc = true;
+            if (name == "ifs_materials" || name == "kiln_materials") kilnLanes = true;
         }
         // Zmod's own AFC panel registers an AFC object too: there Zmod
         // (or the add-on writing for HelixScreen) is the producer.
@@ -486,6 +491,7 @@ String laneDataProducer(const PrinterConfig &printer, JsonObjectConst lanes, int
     for (JsonPairConst entry : lanes) {
         if (entry.value()["lane"].as<String>() != lane) continue;
         String writer = entry.value()["writer"] | "";
+        if (writer == "kiln" && !kilnLanes) continue;
         if (writer.length() && writer != "lanetag" && writer != "lanetag_klipper" && writer != "ff_nfc")
             return writer;
     }
@@ -518,7 +524,10 @@ String writeLaneData(const PrinterConfig &printer, int index, const Tag &tag, co
     doc["namespace"] = "lane_data";
     doc["key"] = key;
     JsonObject out = doc["value"].to<JsonObject>();
-    if (value[key].is<JsonObjectConst>()) out.set(value[key].as<JsonObjectConst>());
+    // A blank record of Kiln's is replaced, not merged: its signature would
+    // have Kiln take the spool for its own and remove it.
+    if (value[key].is<JsonObjectConst>() && String(value[key]["writer"] | "") != "kiln")
+        out.set(value[key].as<JsonObjectConst>());
     out["lane"] = lane;
     out["material"] = material;
     out["color"] = "#" + color;
