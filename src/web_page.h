@@ -464,7 +464,8 @@ function renderSlots() {
   const ask = p && p.method === "ff_nfc" ? "on the printer's screen" : "on this page";
   const tiles = waiting || (p && (p.model === U1 || slotCount(p) === 1)) ? [] : [`<button class="slot${next ? "" : " next"}" data-slot="0" ${busy ? "disabled" : ""}><i class="q">?</i><div><b>Ask</b><span>${ask}${mark(!next)}</span></div></button>`];
   for (const x of slots.slots) {
-    const c = x.color ? `background:#${esc(x.color)}` : "";
+    // Zmod remembers an empty slot's last color; only a loaded one has it.
+    const c = x.color && x.loaded ? `background:#${esc(x.color)}` : "";
     const what = p && p.model === "spoolman" ? "version " + x.material :
       [x.material && x.material !== "?" ? x.material : "", x.loaded ? "loaded" : "empty"].filter(Boolean).join(" · ");
     const on = x.slot === next;
