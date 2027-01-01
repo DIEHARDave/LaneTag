@@ -18,13 +18,13 @@ jobs:
       matrix:
         env: [esp32dev, cyd, esp32-s3, esp32-c3, esp32-c6, esp32-c5, esp32-c6-n8, esp32-c5-n8, esp32-c6-lcd, esp32-c6-touch-lcd, esp32-c6-lcd169, esp32-c5-lcd, ideaspark-lcd19, ideaspark-lcd114]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.platformio
           key: pio-${{ matrix.env }}-${{ hashFiles('platformio.ini') }}
@@ -32,7 +32,7 @@ jobs:
       - run: python tools/release.py ${{ matrix.env }}
         env:
           LANETAG_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.env }}
           path: dist/*.bin
@@ -42,11 +42,11 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           files: dist/*.bin
           generate_release_notes: true
